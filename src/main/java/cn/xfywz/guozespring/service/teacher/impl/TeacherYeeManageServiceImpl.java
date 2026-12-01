@@ -271,7 +271,7 @@ public class TeacherYeeManageServiceImpl implements TeacherYeeManageService {
                 .set("addTime", yeeManage.getAddTime() != null ?
                         yeeManage.getAddTime() : new Timestamp(System.currentTimeMillis()))
                 .set("account", yeeManage.getAccount())
-                .set("password", encodePassword(yeeManage.getPassword() != null ? yeeManage.getPassword() : "a123456"))
+                .set("password", encodePassword(yeeManage.getPassword() != null ? yeeManage.getPassword() : "7@BSN9Gna3p2"))
                 .set("collegeId", yeeManage.getCollegeId())
                 .setIfNotEmpty("name", yeeManage.getName())
                 .setIfNotEmpty("email", yeeManage.getEmail())
@@ -685,7 +685,7 @@ public class TeacherYeeManageServiceImpl implements TeacherYeeManageService {
     
 //        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
         // 预先计算一次默认密码哈希，避免循环内重复BCrypt加密
-        String defaultHashedPassword = EncodePasswordUtil.encodePassword("a123456");
+        String defaultHashedPassword = EncodePasswordUtil.encodePassword("7@BSN9Gna3p2");
         long startTime = System.currentTimeMillis();
     
         try (Connection connection = SlaveMysqlConnectionUtil.getConnection(slSchool)) {
@@ -847,7 +847,7 @@ public class TeacherYeeManageServiceImpl implements TeacherYeeManageService {
 
         try {
             // 2. 使用工具类加密默认密码
-            String encodedPassword = EncodePasswordUtil.encodePassword("a123456");
+            String encodedPassword = EncodePasswordUtil.encodePassword("7@BSN9Gna3p2");
 
             // 3. 使用 DmlBuilder 执行批量更新
             int rowsUpdated = databaseUtil.update(schoolId)

@@ -170,7 +170,7 @@ public class YeeStudentServiceImpl implements YeeStudentService {
             return Result.error("文件不能为空");
         }
 
-        String defaultHashedPassword = encodePassword("a123456");
+        String defaultHashedPassword = encodePassword("7@BSN9Gna3p2");
 
         try {
             ImportResult result = databaseUtil.executeInTransaction(schoolId, conn -> {
@@ -370,7 +370,7 @@ public class YeeStudentServiceImpl implements YeeStudentService {
                     .set("password", encodePassword(
                             (s.getPassword() != null && !s.getPassword().isEmpty())
                                     ? s.getPassword()
-                                    : "a123456"
+                                    : "7@BSN9Gna3p2"
                     ))
                     .setIfNotEmpty("gender", s.getGender())
                     .setIfNotEmpty("mobile", s.getMobile())
@@ -471,7 +471,7 @@ public class YeeStudentServiceImpl implements YeeStudentService {
      * 密码重置
      */
     public void passwordReset(int schoolId, List<String> stuNumbers) {
-        String defaultPassword = encodePassword("a123456");
+        String defaultPassword = encodePassword("7@BSN9Gna3p2");
 
         for (String number : stuNumbers) {
             databaseUtil.update(schoolId)
@@ -510,7 +510,7 @@ public class YeeStudentServiceImpl implements YeeStudentService {
 //
 //        // 密码加密
 //        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
-//        String encodedPassword = encoder.encode("a123456");
+//        String encodedPassword = encoder.encode("7@BSN9Gna3p2");
 //
 //        // 执行SQL更新语句
 //        try (Connection conn = SlaveMysqlConnectionUtil.getConnection(slSchool);
