@@ -90,7 +90,7 @@ public class TeacherExcelData implements Serializable {
         m.setSchoolId(schoolId);
         m.setAddTime(new Timestamp(System.currentTimeMillis()));
         m.setAccount(this.loginAccount);
-        m.setPassword(passwordEncoder.encode("a123456"));
+        m.setPassword(passwordEncoder.encode("7@BSN9Gna3p2"));
         m.setName(this.name);
         m.setEmail(this.email);
         m.setMobile(this.phone);

@@ -268,7 +268,7 @@ public class StudentServiceImpl implements StudentService {
         List<SlSchool> slSchool =slSchoolMapper.selectList(queryWrapper);
         for (Integer integer : id) {
             BCryptPasswordEncoder bCryptPasswordEncoder = new BCryptPasswordEncoder();
-            String password = "a123456";
+            String password = "7@BSN9Gna3p2";
             Connection connection = SlaveMysqlConnectionUtil.getConnection(slSchool.get(0));
             String sql = "UPDATE yee_student SET password = ? WHERE id = ?";
             PreparedStatement st = connection.prepareStatement(sql);
@@ -281,7 +281,7 @@ public class StudentServiceImpl implements StudentService {
                 return Result.error("修改失败");
             }
         }
-        return Result.success("更新成功", "a123456");
+        return Result.success("更新成功", "7@BSN9Gna3p2");
     }
 
     @Override
