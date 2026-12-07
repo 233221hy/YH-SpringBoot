@@ -424,38 +424,100 @@ public class YeeCourseSignStudentServiceImpl implements YeeCourseSignStudentServ
         }
 
         Integer insertedCount = databaseUtil.executeInTransaction(schoolId, conn -> {
-            // 1. 查询课程下节点数量
+            // 1. 查询课程节点配置
             NodeCounts counts = queryNodeCounts(conn, courseId);
 
-            // 2. 查询已存在的学生ID
-            Set<Long> existingIds = queryExistingStudentIds(conn, courseId, studentIds);
+            long discussCountInit = 0;
+            String discussSql = "SELECT COUNT(1) AS cnt FROM yee_discuss WHERE schoolId=? AND courseId=? AND classId IN (0, ?) AND isDelete=0";
+            try {
+                try (PreparedStatement discussStmt = conn.prepareStatement(discussSql)) {
+                    discussStmt.setLong(1, schoolId);
+                    discussStmt.setLong(2, courseId);
+                    discussStmt.setLong(3, classId);
+                    try (ResultSet disRs = discussStmt.executeQuery()) {
+                        if (disRs.next()) {
+                            discussCountInit = disRs.getLong("cnt");
+                        }
+                    }
+                }
 
-            // 3. 筛选出未加入的学生
-            List<Long> newStudentIds = studentIds.stream()
-                    .filter(id -> !existingIds.contains(id))
-                    .collect(Collectors.toList());
+                // 2.【插入前】先查：这批学生里哪些已经存在
+                Set<Long> beforeExistIds = queryExistingStudentIds(conn, courseId, studentIds);
+                List<Long> candidateStudentIds = studentIds.stream()
+                        .filter(id -> !beforeExistIds.contains(id))
+                        .collect(Collectors.toList());
 
-            if (newStudentIds.isEmpty()) {
-                return 0;
+                if (candidateStudentIds.isEmpty()) {
+                    return 0;
+                }
+
+                // 4. 批量插入，这里包在 try 里面
+                batchInsertCourseStudent(conn, schoolId, courseId, classId, candidateStudentIds, counts, discussCountInit);
+
+                // 5.【插入后再查一次】
+                Set<Long> afterExistIds = queryExistingStudentIds(conn, courseId, candidateStudentIds);
+                List<Long> realInsertedStudentIds = afterExistIds.stream()
+                        .filter(id -> !beforeExistIds.contains(id))
+                        .collect(Collectors.toList());
+
+                if (realInsertedStudentIds.isEmpty()) {
+                    return 0;
+                }
+
+                // 7. 更新课程人数
+                updateCourseStuCount(conn, courseId, realInsertedStudentIds.size());
+                Map<Long, StuNameAndNum> studentInfoMap = queryStudentInfoMap(conn, realInsertedStudentIds);
+                batchInsertCourseResults(conn, schoolId, courseId, classId, realInsertedStudentIds, studentInfoMap);
+
+                return realInsertedStudentIds.size();
+            } catch (SQLException e) {
+                throw new RuntimeException("加入学生操作数据库异常", e);
             }
-
-            // 4. 批量插入 yee_course_student
-            int inserted = batchInsertCourseStudent(conn, schoolId, courseId, classId, newStudentIds, counts);
-
-            // 5. 更新课程人数
-            updateCourseStuCount(conn, courseId, inserted);
-
-            // 6. 查询新增学生的姓名学号
-            Map<Long, StuNameAndNum> studentInfoMap = queryStudentInfoMap(conn, newStudentIds);
-
-            // 7. 批量插入 yee_course_results
-            batchInsertCourseResults(conn, schoolId, courseId, classId, newStudentIds, studentInfoMap);
-
-            return inserted;
         });
 
         return Result.success("本次加入人数 " + insertedCount);
     }
+
+
+//    @Override
+//    public Result join(Integer schoolId, long courseId, long classId, List<Long> studentIds) {
+//        if (studentIds == null || studentIds.isEmpty()) {
+//            return Result.error("学生列表不能为空");
+//        }
+//
+//        Integer insertedCount = databaseUtil.executeInTransaction(schoolId, conn -> {
+//            // 1. 查询课程下节点数量
+//            NodeCounts counts = queryNodeCounts(conn, courseId);
+//
+//            // 2. 查询已存在的学生ID
+//            Set<Long> existingIds = queryExistingStudentIds(conn, courseId, studentIds);
+//
+//            // 3. 筛选出未加入的学生
+//            List<Long> newStudentIds = studentIds.stream()
+//                    .filter(id -> !existingIds.contains(id))
+//                    .collect(Collectors.toList());
+//
+//            if (newStudentIds.isEmpty()) {
+//                return 0;
+//            }
+//
+//            // 4. 批量插入 yee_course_student
+//            int inserted = batchInsertCourseStudent(conn, schoolId, courseId, classId, newStudentIds, counts);
+//
+//            // 5. 更新课程人数
+//            updateCourseStuCount(conn, courseId, inserted);
+//
+//            // 6. 查询新增学生的姓名学号
+//            Map<Long, StuNameAndNum> studentInfoMap = queryStudentInfoMap(conn, newStudentIds);
+//
+//            // 7. 批量插入 yee_course_results
+//            batchInsertCourseResults(conn, schoolId, courseId, classId, newStudentIds, studentInfoMap);
+//
+//            return inserted;
+//        });
+//
+//        return Result.success("本次加入人数 " + insertedCount);
+//    }
 
     // 辅助内部类，用于封装节点数量
     private record NodeCounts(int videoCount, int workCount, int examCount) {}
@@ -504,35 +566,74 @@ public class YeeCourseSignStudentServiceImpl implements YeeCourseSignStudentServ
     }
 
     // 批量插入 yee_course_student
-    private int batchInsertCourseStudent(Connection conn, int schoolId, long courseId, long classId,
-                                         List<Long> studentIds, NodeCounts counts) {
+    private void batchInsertCourseStudent(Connection conn, Integer schoolId, long courseId, long classId,
+                                          List<Long> studentIds, NodeCounts counts, long discussCountInit) throws SQLException {
         String sql = """
-        INSERT INTO yee_course_student (
-            schoolId, classId, courseId, studentId,
-            videoLearned, videoCount, lastNodeId,
-            workLearned, workCount,
-            examLearned, examCount,
-            discussJoin, discussCount,
-            studyTime, `change`, calculate, addTime
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """;
+            INSERT INTO yee_course_student (
+                studentId, schoolId, courseId, classId,
+                videoLearned, videoCount, workLearned, workCount,
+                examLearned, examCount, discussJoin, discussCount,
+                studyTime, `change`, calculate, addTime
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+            ON DUPLICATE KEY UPDATE studentId=studentId
+            """;
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            for (Long id : studentIds) {
+                stmt.setLong(1, id);
+                stmt.setLong(2, schoolId);
+                stmt.setLong(3, courseId);
+                stmt.setLong(4, classId);
 
-        Timestamp now = new Timestamp(System.currentTimeMillis());
-        BatchBuilder batchBuilder = new BatchBuilder(sql);
+                stmt.setInt(5, 0);
+                stmt.setInt(6, counts.videoCount);
+                stmt.setInt(7, 0);
+                stmt.setInt(8, counts.workCount);
+                stmt.setInt(9, 0);
+                stmt.setInt(10, counts.examCount);
 
-        for (Long studentId : studentIds) {
-            batchBuilder.addParams(
-                    schoolId, classId, courseId, studentId,
-                    0, counts.videoCount(), 0,
-                    0, counts.workCount(),
-                    0, counts.examCount(),
-                    0, 0,
-                    0, 0, 0, now
-            );
+                stmt.setInt(11, 0);           // discussJoin
+                stmt.setLong(12, discussCountInit); // discussCount
+
+                stmt.setInt(13, 0); // studyTime
+                stmt.setInt(14, 0); // `change`
+                stmt.setInt(15, 0); // calculate
+
+                stmt.addBatch();
+            }
+            stmt.executeBatch();
         }
-
-        return databaseUtil.executeBatch(conn, batchBuilder);
     }
+
+
+//    private int batchInsertCourseStudent(Connection conn, int schoolId, long courseId, long classId,
+//                                         List<Long> studentIds, NodeCounts counts) {
+//        String sql = """
+//        INSERT INTO yee_course_student (
+//            schoolId, classId, courseId, studentId,
+//            videoLearned, videoCount, lastNodeId,
+//            workLearned, workCount,
+//            examLearned, examCount,
+//            discussJoin, discussCount,
+//            studyTime, `change`, calculate, addTime
+//        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+//        """;
+//
+//        Timestamp now = new Timestamp(System.currentTimeMillis());
+//        BatchBuilder batchBuilder = new BatchBuilder(sql);
+//
+//        for (Long studentId : studentIds) {
+//            batchBuilder.addParams(
+//                    schoolId, classId, courseId, studentId,
+//                    0, counts.videoCount(), 0,
+//                    0, counts.workCount(),
+//                    0, counts.examCount(),
+//                    0, 0,
+//                    0, 0, 0, now
+//            );
+//        }
+//
+//        return databaseUtil.executeBatch(conn, batchBuilder);
+//    }
 
     // 更新课程人数
     private void updateCourseStuCount(Connection conn, long courseId, int increment) {
@@ -573,6 +674,7 @@ public class YeeCourseSignStudentServiceImpl implements YeeCourseSignStudentServ
             ranking, stuName, stuNumber, videoResult, examResult, workResult, discussResult,
             calcDate
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE userId = userId
         """;
 
         BigDecimal ZERO = BigDecimal.ZERO;

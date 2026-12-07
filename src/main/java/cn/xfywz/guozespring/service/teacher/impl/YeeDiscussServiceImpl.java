@@ -278,12 +278,30 @@ public class YeeDiscussServiceImpl implements YeeDiscussService {
                 }
             }
 
+//            if (courseId != null && courseId > 0) {
+//                String updateSql = "UPDATE yee_course_student SET discussCount = discussCount + 1 WHERE schoolId = ? AND courseId = ?";
+//                updateCountStmt = connection.prepareStatement(updateSql);
+//                updateCountStmt.setLong(1, yeeDiscuss.getSchoolId());
+//                updateCountStmt.setLong(2, courseId);
+//                updateCountStmt.executeUpdate();
+//            }
             if (courseId != null && courseId > 0) {
-                String updateSql = "UPDATE yee_course_student SET discussCount = discussCount + 1 WHERE schoolId = ? AND courseId = ?";
-                updateCountStmt = connection.prepareStatement(updateSql);
-                updateCountStmt.setLong(1, yeeDiscuss.getSchoolId());
-                updateCountStmt.setLong(2, courseId);
-                updateCountStmt.executeUpdate();
+                String updateSql;
+                Long classId = yeeDiscuss.getClassId();
+                // 如果讨论带班级，就带上classId过滤
+                if(classId != null && classId > 0){
+                    updateSql = "UPDATE yee_course_student SET discussCount = discussCount + 1 WHERE schoolId = ? AND courseId = ? AND classId = ?";
+                    updateCountStmt = connection.prepareStatement(updateSql);
+                    updateCountStmt.setLong(1, yeeDiscuss.getSchoolId());
+                    updateCountStmt.setLong(2, courseId);
+                    updateCountStmt.setLong(3, classId);
+                }else{
+                    updateSql = "UPDATE yee_course_student SET discussCount = discussCount + 1 WHERE schoolId = ? AND courseId = ?";
+                    updateCountStmt = connection.prepareStatement(updateSql);
+                    updateCountStmt.setLong(1, yeeDiscuss.getSchoolId());
+                    updateCountStmt.setLong(2, courseId);
+                }
+                int affectRow = updateCountStmt.executeUpdate();
             }
 
             connection.commit();
@@ -439,7 +457,7 @@ public class YeeDiscussServiceImpl implements YeeDiscussService {
         Connection connection = null;
         PreparedStatement selectDiscussStmt = null;
         PreparedStatement updateRepliesStmt = null;
-        PreparedStatement deleteScoreStmt = null; // 新增：用于删除评分
+        PreparedStatement deleteScoreStmt = null;
         PreparedStatement updateCountStmt = null;
         PreparedStatement updateDiscussStmt = null;
 
@@ -450,20 +468,22 @@ public class YeeDiscussServiceImpl implements YeeDiscussService {
             }
 
             connection = SlaveMysqlConnectionUtil.getConnection(slSchool);
-            connection.setAutoCommit(false); // 开启事务
+            connection.setAutoCommit(false);
 
-            // 1. 查询讨论是否存在，并获取 courseId
-            String selectSql = "SELECT courseId FROM yee_discuss WHERE id = ? AND schoolId = ?";
+            // 1. 查询讨论，同时取出 courseId、classId
+            String selectSql = "SELECT courseId, classId FROM yee_discuss WHERE id = ? AND schoolId = ?";
             selectDiscussStmt = connection.prepareStatement(selectSql);
             selectDiscussStmt.setLong(1, id);
             selectDiscussStmt.setInt(2, schoolId);
 
             Long courseId = null;
+            Long classId = null;
             boolean discussExists = false;
             try (ResultSet rs = selectDiscussStmt.executeQuery()) {
                 if (rs.next()) {
                     discussExists = true;
                     courseId = rs.getLong("courseId");
+                    classId = rs.getLong("classId");
                 }
             }
 
@@ -472,31 +492,45 @@ public class YeeDiscussServiceImpl implements YeeDiscussService {
                 return Result.error("删除失败：讨论不存在或不属于该校");
             }
 
-            // 2. 逻辑删除所有相关回复（yee_discuss_reply）
+            // 2. 逻辑删除所有相关回复
             String deleteRepliesSql = "UPDATE yee_discuss_reply SET isDelete = 1 WHERE discussId = ? AND schoolId = ?";
             updateRepliesStmt = connection.prepareStatement(deleteRepliesSql);
             updateRepliesStmt.setLong(1, id);
             updateRepliesStmt.setInt(2, schoolId);
             updateRepliesStmt.executeUpdate();
 
-            // >>> 新增：3. 物理删除对应的讨论评分记录（yee_discuss_score） <<<
+            // 3. 删除评分记录
             String deleteScoreSql = "DELETE FROM yee_discuss_score WHERE discussId = ? AND schoolId = ?";
             deleteScoreStmt = connection.prepareStatement(deleteScoreSql);
             deleteScoreStmt.setLong(1, id);
             deleteScoreStmt.setInt(2, schoolId);
             deleteScoreStmt.executeUpdate();
 
-            // 4. 如果讨论关联了课程，减少所有选课学生的 discussCount
+            // 4. 如果关联课程，本班学生 discussCount -1，和add接口逻辑对齐
             if (courseId != null && courseId > 0) {
-                String updateCountSql = """
-                UPDATE yee_course_student 
-                SET discussCount = GREATEST(discussCount - 1, 0) 
-                WHERE schoolId = ? AND courseId = ?
-                """;
-                updateCountStmt = connection.prepareStatement(updateCountSql);
-                updateCountStmt.setInt(1, schoolId);
-                updateCountStmt.setLong(2, courseId);
-                updateCountStmt.executeUpdate();
+                String updateCountSql;
+                updateCountStmt = null;
+                if (classId != null && classId > 0) {
+                    updateCountSql = """
+                        UPDATE yee_course_student
+                        SET discussCount = GREATEST(discussCount - 1, 0)
+                        WHERE schoolId = ? AND courseId = ? AND classId = ?
+                        """;
+                    updateCountStmt = connection.prepareStatement(updateCountSql);
+                    updateCountStmt.setInt(1, schoolId);
+                    updateCountStmt.setLong(2, courseId);
+                    updateCountStmt.setLong(3, classId);
+                } else {
+                    updateCountSql = """
+                        UPDATE yee_course_student
+                        SET discussCount = GREATEST(discussCount - 1, 0)
+                        WHERE schoolId = ? AND courseId = ?
+                        """;
+                    updateCountStmt = connection.prepareStatement(updateCountSql);
+                    updateCountStmt.setInt(1, schoolId);
+                    updateCountStmt.setLong(2, courseId);
+                }
+                int affectRow = updateCountStmt.executeUpdate();
             }
 
             // 5. 逻辑删除讨论本身
@@ -513,7 +547,6 @@ public class YeeDiscussServiceImpl implements YeeDiscussService {
                 connection.rollback();
                 return Result.error("删除失败：讨论已被删除或权限不足");
             }
-
         } catch (Exception e) {
             try {
                 if (connection != null) {
@@ -527,7 +560,7 @@ public class YeeDiscussServiceImpl implements YeeDiscussService {
             try {
                 if (selectDiscussStmt != null) selectDiscussStmt.close();
                 if (updateRepliesStmt != null) updateRepliesStmt.close();
-                if (deleteScoreStmt != null) deleteScoreStmt.close(); // 关闭新增的 stmt
+                if (deleteScoreStmt != null) deleteScoreStmt.close();
                 if (updateCountStmt != null) updateCountStmt.close();
                 if (updateDiscussStmt != null) updateDiscussStmt.close();
                 if (connection != null) {

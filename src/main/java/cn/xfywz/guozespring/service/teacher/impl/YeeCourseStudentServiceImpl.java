@@ -165,6 +165,7 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
             int videoCountFromNode = 0;
             int workCountFromNode = 0;
             int examCountFromNode = 0;
+            long discussCountInit = 0;
 
             if (courseId > 0) {
                 String nodeCountSql = "SELECT " +
@@ -182,10 +183,26 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
                     }
                     nodeRs.close();
                 }
+
+                // ============ 新增：初始化 discussCount ============
+                String discussCountSql = "SELECT COUNT(1) AS cnt FROM yee_discuss WHERE schoolId=? AND courseId=? AND classId IN (0, ?) AND isDelete=0";
+                try (PreparedStatement discussCountStmt = connection.prepareStatement(discussCountSql)) {
+                    discussCountStmt.setLong(1, courseStudent.getSchoolId());
+                    discussCountStmt.setLong(2, courseId);
+                    discussCountStmt.setLong(3, classId);
+                    ResultSet disRs = discussCountStmt.executeQuery();
+                    if (disRs.next()) {
+                        discussCountInit = disRs.getLong("cnt");
+                    }
+                    disRs.close();
+                }
+                // =================================================
             }
             courseStudent.setVideoCount(videoCountFromNode);
             courseStudent.setWorkCount(workCountFromNode);
             courseStudent.setExamCount(examCountFromNode);
+            // 设置讨论初始数量
+            courseStudent.setDiscussCount(discussCountInit);
 
             // >>>>>>>>>>>>>> 构建 INSERT SQL <<<<<<<<<<<<<<
             StringBuilder columns = new StringBuilder("INSERT INTO yee_course_student (");
@@ -219,7 +236,6 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
                 values.append("?, ");
                 parameters.add(courseStudent.getVideoLearned());
             }
-
             columns.append("`videoCount`, ");
             values.append("?, ");
             parameters.add(courseStudent.getVideoCount());
@@ -229,7 +245,6 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
                 values.append("?, ");
                 parameters.add(courseStudent.getWorkLearned());
             }
-
             columns.append("`workCount`, ");
             values.append("?, ");
             parameters.add(courseStudent.getWorkCount());
@@ -239,7 +254,6 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
                 values.append("?, ");
                 parameters.add(courseStudent.getExamLearned());
             }
-
             columns.append("`examCount`, ");
             values.append("?, ");
             parameters.add(courseStudent.getExamCount());
@@ -291,7 +305,6 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
             String sql = columns.toString() + values.toString();
 
             insertStmt = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
-
             for (int i = 0; i < parameters.size(); i++) {
                 Object param = parameters.get(i);
                 if (param instanceof Long) {
@@ -356,7 +369,6 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
                 connection.rollback();
                 return Result.error("插入失败");
             }
-
         } catch (Exception e) {
             e.printStackTrace();
             try {
@@ -376,6 +388,258 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
             } catch (SQLException ignored) {}
         }
     }
+
+//    @Override
+//    public Result add(YeeCourseStudent courseStudent) {
+//        Connection connection = null;
+//        PreparedStatement checkStmt = null;
+//        PreparedStatement insertStmt = null;
+//
+//        try {
+//            SlSchool slSchool = slSchoolMapper.selectById((int) courseStudent.getSchoolId());
+//            if (slSchool == null || slSchool.getAllow() == 0) {
+//                return Result.error("学校不存在或未审核");
+//            }
+//
+//            connection = SlaveMysqlConnectionUtil.getConnection(slSchool);
+//            connection.setAutoCommit(false);
+//
+//            long studentId = courseStudent.getStudentId();
+//            long courseId = courseStudent.getCourseId();
+//            long classId = courseStudent.getClassId();
+//
+//            // >>>>>>>>>>>>>> 查重逻辑 <<<<<<<<<<<<<<
+//            String checkSql = "SELECT COUNT(1) FROM yee_course_student WHERE studentId = ? AND courseId = ? AND classId = ?";
+//            checkStmt = connection.prepareStatement(checkSql);
+//            checkStmt.setLong(1, studentId);
+//            checkStmt.setLong(2, courseId);
+//            checkStmt.setLong(3, classId);
+//
+//            ResultSet rs = checkStmt.executeQuery();
+//            boolean exists = rs.next() && rs.getInt(1) > 0;
+//            rs.close();
+//            checkStmt.close();
+//
+//            if (exists) {
+//                connection.rollback();
+//                return Result.error("该学生已选此课程，不可重复添加");
+//            }
+//
+//            int videoCountFromNode = 0;
+//            int workCountFromNode = 0;
+//            int examCountFromNode = 0;
+//            long discussCountInit = 0;
+//
+//            if (courseId > 0) {
+//                String nodeCountSql = "SELECT " +
+//                        "COALESCE(SUM(tabVideo), 0) AS videoCount, " +
+//                        "COALESCE(SUM(tabWork), 0) AS workCount, " +
+//                        "COALESCE(SUM(tabExam), 0) AS examCount " +
+//                        "FROM yee_node WHERE courseId = ?";
+//                try (PreparedStatement nodeStmt = connection.prepareStatement(nodeCountSql)) {
+//                    nodeStmt.setLong(1, courseId);
+//                    ResultSet nodeRs = nodeStmt.executeQuery();
+//                    if (nodeRs.next()) {
+//                        videoCountFromNode = nodeRs.getInt("videoCount");
+//                        workCountFromNode = nodeRs.getInt("workCount");
+//                        examCountFromNode = nodeRs.getInt("examCount");
+//                    }
+//                    nodeRs.close();
+//                }
+//            }
+//            courseStudent.setVideoCount(videoCountFromNode);
+//            courseStudent.setWorkCount(workCountFromNode);
+//            courseStudent.setExamCount(examCountFromNode);
+//
+//            // >>>>>>>>>>>>>> 构建 INSERT SQL <<<<<<<<<<<<<<
+//            StringBuilder columns = new StringBuilder("INSERT INTO yee_course_student (");
+//            StringBuilder values = new StringBuilder("VALUES (");
+//            List<Object> parameters = new ArrayList<>();
+//
+//            columns.append("`schoolId`, ");
+//            values.append("?, ");
+//            parameters.add(courseStudent.getSchoolId());
+//
+//            if (courseStudent.getClassId() > 0) {
+//                columns.append("`classId`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getClassId());
+//            }
+//
+//            if (courseStudent.getCourseId() > 0) {
+//                columns.append("`courseId`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getCourseId());
+//            }
+//
+//            if (courseStudent.getStudentId() > 0) {
+//                columns.append("`studentId`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getStudentId());
+//            }
+//
+//            if (courseStudent.getVideoLearned() >= 0) {
+//                columns.append("`videoLearned`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getVideoLearned());
+//            }
+//
+//            columns.append("`videoCount`, ");
+//            values.append("?, ");
+//            parameters.add(courseStudent.getVideoCount());
+//
+//            if (courseStudent.getWorkLearned() >= 0) {
+//                columns.append("`workLearned`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getWorkLearned());
+//            }
+//
+//            columns.append("`workCount`, ");
+//            values.append("?, ");
+//            parameters.add(courseStudent.getWorkCount());
+//
+//            if (courseStudent.getExamLearned() >= 0) {
+//                columns.append("`examLearned`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getExamLearned());
+//            }
+//
+//            columns.append("`examCount`, ");
+//            values.append("?, ");
+//            parameters.add(courseStudent.getExamCount());
+//
+//            if (courseStudent.getLastNodeId() >= 0) {
+//                columns.append("`lastNodeId`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getLastNodeId());
+//            }
+//
+//            if (courseStudent.getDiscussJoin() >= 0) {
+//                columns.append("`discussJoin`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getDiscussJoin());
+//            }
+//
+//            if (courseStudent.getDiscussCount() >= 0) {
+//                columns.append("`discussCount`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getDiscussCount());
+//            }
+//
+//            if (courseStudent.getStudyTime() >= 0) {
+//                columns.append("`studyTime`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getStudyTime());
+//            }
+//
+//            if (courseStudent.getChange() >= 0) {
+//                columns.append("`change`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getChange());
+//            }
+//
+//            if (courseStudent.getCalculate() >= 0) {
+//                columns.append("`calculate`, ");
+//                values.append("?, ");
+//                parameters.add(courseStudent.getCalculate());
+//            }
+//
+//            columns.append("`addTime`, ");
+//            values.append("?, ");
+//            parameters.add(courseStudent.getAddTime() != null ? courseStudent.getAddTime() : new Timestamp(System.currentTimeMillis()));
+//
+//            columns.delete(columns.length() - 2, columns.length());
+//            values.delete(values.length() - 2, values.length());
+//            columns.append(") ");
+//            values.append(")");
+//            String sql = columns.toString() + values.toString();
+//
+//            insertStmt = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+//
+//            for (int i = 0; i < parameters.size(); i++) {
+//                Object param = parameters.get(i);
+//                if (param instanceof Long) {
+//                    insertStmt.setLong(i + 1, (Long) param);
+//                } else if (param instanceof Integer) {
+//                    insertStmt.setInt(i + 1, (Integer) param);
+//                } else if (param instanceof Timestamp) {
+//                    insertStmt.setTimestamp(i + 1, (Timestamp) param);
+//                } else if (param instanceof String) {
+//                    insertStmt.setString(i + 1, (String) param);
+//                } else {
+//                    insertStmt.setObject(i + 1, param);
+//                }
+//            }
+//
+//            int rowsInserted = insertStmt.executeUpdate();
+//            if (rowsInserted > 0) {
+//                ResultSet generatedKeys = insertStmt.getGeneratedKeys();
+//                if (generatedKeys.next()) {
+//                    courseStudent.setId(generatedKeys.getLong(1));
+//                }
+//                generatedKeys.close();
+//
+//                // 更新课程学生数
+//                if (courseId > 0) {
+//                    String updateSql = "UPDATE yee_course SET stuCount = stuCount + 1 WHERE id = ?";
+//                    try (PreparedStatement updateSt = connection.prepareStatement(updateSql)) {
+//                        updateSt.setLong(1, courseId);
+//                        updateSt.executeUpdate();
+//                    }
+//                }
+//
+//                // >>>>>>>>>>>>>> 查询学生信息并创建成绩记录 <<<<<<<<<<<<<<
+//                Map<Long, StudentInfo> studentInfoMap = queryStudentInfo(connection, Collections.singletonList(studentId));
+//                StudentInfo info = studentInfoMap.getOrDefault(studentId, new StudentInfo("", ""));
+//
+//                try (PreparedStatement stmt = connection.prepareStatement(INSERT_COURSE_RESULTS_SQL)) {
+//                    stmt.setLong(1, courseStudent.getSchoolId());
+//                    stmt.setLong(2, courseId);
+//                    stmt.setLong(3, studentId);
+//                    stmt.setLong(4, classId);
+//                    stmt.setBigDecimal(5, ZERO);
+//                    stmt.setBigDecimal(6, ZERO);
+//                    stmt.setBigDecimal(7, ZERO);
+//                    stmt.setBigDecimal(8, ZERO);
+//                    stmt.setBigDecimal(9, ZERO);
+//                    stmt.setBigDecimal(10, ZERO);
+//                    stmt.setInt(11, 1);
+//                    stmt.setString(12, info.name);
+//                    stmt.setString(13, info.number);
+//                    stmt.setBigDecimal(14, ZERO);
+//                    stmt.setBigDecimal(15, ZERO);
+//                    stmt.setBigDecimal(16, ZERO);
+//                    stmt.setBigDecimal(17, ZERO);
+//                    stmt.setNull(18, Types.DATE);
+//                    stmt.executeUpdate();
+//                }
+//
+//                connection.commit();
+//                return Result.success("添加成功");
+//            } else {
+//                connection.rollback();
+//                return Result.error("插入失败");
+//            }
+//
+//        } catch (Exception e) {
+//            e.printStackTrace();
+//            try {
+//                if (connection != null) {
+//                    connection.rollback();
+//                }
+//            } catch (SQLException ignored) {}
+//            return Result.error("添加失败：" + e.getMessage());
+//        } finally {
+//            try {
+//                if (checkStmt != null) checkStmt.close();
+//                if (insertStmt != null) insertStmt.close();
+//                if (connection != null) {
+//                    connection.setAutoCommit(true);
+//                    connection.close();
+//                }
+//            } catch (SQLException ignored) {}
+//        }
+//    }
 
     @Override
     public Result batchAdd(List<Long> studentIds, long courseId, long classId, long schoolId) {
@@ -404,15 +668,16 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
             int videoCount = 0;
             int workCount = 0;
             int examCount = 0;
+            long discussCountInit = 0;
 
             if (courseId > 0) {
                 String nodeCountSql = """
-            SELECT 
-                COALESCE(SUM(tabVideo), 0) AS videoCount,
-                COALESCE(SUM(tabWork), 0) AS workCount,
-                COALESCE(SUM(tabExam), 0) AS examCount
-            FROM yee_node 
-            WHERE courseId = ?
+                SELECT
+                    COALESCE(SUM(tabVideo), 0) AS videoCount,
+                    COALESCE(SUM(tabWork), 0) AS workCount,
+                    COALESCE(SUM(tabExam), 0) AS examCount
+                FROM yee_node
+                WHERE courseId = ?
             """;
                 try (PreparedStatement nodeStmt = connection.prepareStatement(nodeCountSql)) {
                     nodeStmt.setLong(1, courseId);
@@ -424,6 +689,20 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
                     }
                     rs.close();
                 }
+
+                // ========= 一次性查询本班级学生可见讨论总数（公共帖0 + 当前班级classId）=========
+                String discussSql = "SELECT COUNT(1) AS cnt FROM yee_discuss WHERE schoolId=? AND courseId=? AND classId IN (0, ?) AND isDelete=0";
+                try (PreparedStatement discussStmt = connection.prepareStatement(discussSql)) {
+                    discussStmt.setLong(1, schoolId);
+                    discussStmt.setLong(2, courseId);
+                    discussStmt.setLong(3, classId);
+                    ResultSet disRs = discussStmt.executeQuery();
+                    if (disRs.next()) {
+                        discussCountInit = disRs.getLong("cnt");
+                    }
+                    disRs.close();
+                }
+                // ========================================================================
             }
 
             // 1. 查询已存在的选课记录（避免重复）
@@ -445,14 +724,14 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
 
             // 2. 准备插入 yee_course_student
             String insertCourseStudentSql = """
-        INSERT INTO yee_course_student (
-            schoolId, classId, courseId, studentId,
-            videoLearned, videoCount, lastNodeId,
-            workLearned, workCount,
-            examLearned, examCount,
-            discussJoin, discussCount,
-            studyTime, `change`, calculate, addTime
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO yee_course_student (
+                schoolId, classId, courseId, studentId,
+                videoLearned, videoCount, lastNodeId,
+                workLearned, workCount,
+                examLearned, examCount,
+                discussJoin, discussCount,
+                studyTime, `change`, calculate, addTime
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """;
 
             insertCourseStudentStmt = connection.prepareStatement(insertCourseStudentSql);
@@ -473,7 +752,7 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
                     insertCourseStudentStmt.setInt(10, 0); // examLearned
                     insertCourseStudentStmt.setInt(11, examCount);
                     insertCourseStudentStmt.setInt(12, 0); // discussJoin
-                    insertCourseStudentStmt.setInt(13, 0); // discussCount
+                    insertCourseStudentStmt.setLong(13, discussCountInit); // ✅ 这里替换成查到的初始值
                     insertCourseStudentStmt.setInt(14, 0); // studyTime
                     insertCourseStudentStmt.setInt(15, 0); // change
                     insertCourseStudentStmt.setInt(16, 0); // calculate
@@ -529,7 +808,6 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
 
             connection.commit();
             return Result.success("成功添加了 " + insertedCount + " 条记录");
-
         } catch (Exception e) {
             e.printStackTrace();
             try {
@@ -551,6 +829,181 @@ public class YeeCourseStudentServiceImpl implements YeeCourseStudentService {
             }
         }
     }
+
+//    @Override
+//    public Result batchAdd(List<Long> studentIds, long courseId, long classId, long schoolId) {
+//        if (studentIds == null || studentIds.isEmpty()) {
+//            return Result.error("学生ID列表为空");
+//        }
+//
+//        if (studentIds.size() > 5000) {
+//            return Result.error("单次最多支持5000名学生");
+//        }
+//
+//        Connection connection = null;
+//        PreparedStatement existsStmt = null;
+//        PreparedStatement insertCourseStudentStmt = null;
+//
+//        try {
+//            SlSchool slSchool = slSchoolMapper.selectById((int) schoolId);
+//            if (slSchool == null || slSchool.getAllow() == 0) {
+//                return Result.error("学校不存在或未审核");
+//            }
+//
+//            connection = SlaveMysqlConnectionUtil.getConnection(slSchool);
+//            connection.setAutoCommit(false);
+//
+//            // >>>>>>>>>>>>>> 查询 yee_node 统计数量 <<<<<<<<<<<<<<
+//            int videoCount = 0;
+//            int workCount = 0;
+//            int examCount = 0;
+//
+//            if (courseId > 0) {
+//                String nodeCountSql = """
+//            SELECT
+//                COALESCE(SUM(tabVideo), 0) AS videoCount,
+//                COALESCE(SUM(tabWork), 0) AS workCount,
+//                COALESCE(SUM(tabExam), 0) AS examCount
+//            FROM yee_node
+//            WHERE courseId = ?
+//            """;
+//                try (PreparedStatement nodeStmt = connection.prepareStatement(nodeCountSql)) {
+//                    nodeStmt.setLong(1, courseId);
+//                    ResultSet rs = nodeStmt.executeQuery();
+//                    if (rs.next()) {
+//                        videoCount = rs.getInt("videoCount");
+//                        workCount = rs.getInt("workCount");
+//                        examCount = rs.getInt("examCount");
+//                    }
+//                    rs.close();
+//                }
+//            }
+//
+//            // 1. 查询已存在的选课记录（避免重复）
+//            Set<Long> existingStudentIds = new HashSet<>();
+//            String placeholders = studentIds.stream().map(id -> "?").collect(Collectors.joining(", "));
+//            String existsSql = "SELECT studentId FROM yee_course_student WHERE courseId = ? AND classId = ? AND studentId IN (" + placeholders + ")";
+//            existsStmt = connection.prepareStatement(existsSql);
+//            existsStmt.setLong(1, courseId);
+//            existsStmt.setLong(2, classId);
+//            for (int i = 0; i < studentIds.size(); i++) {
+//                existsStmt.setLong(3 + i, studentIds.get(i));
+//            }
+//
+//            try (ResultSet rs = existsStmt.executeQuery()) {
+//                while (rs.next()) {
+//                    existingStudentIds.add(rs.getLong("studentId"));
+//                }
+//            }
+//
+//            // 2. 准备插入 yee_course_student
+//            String insertCourseStudentSql = """
+//        INSERT INTO yee_course_student (
+//            schoolId, classId, courseId, studentId,
+//            videoLearned, videoCount, lastNodeId,
+//            workLearned, workCount,
+//            examLearned, examCount,
+//            discussJoin, discussCount,
+//            studyTime, `change`, calculate, addTime
+//        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+//        """;
+//
+//            insertCourseStudentStmt = connection.prepareStatement(insertCourseStudentSql);
+//            Timestamp now = new Timestamp(System.currentTimeMillis());
+//            List<Long> newStudentIds = new ArrayList<>();
+//
+//            for (Long studentId : studentIds) {
+//                if (!existingStudentIds.contains(studentId)) {
+//                    insertCourseStudentStmt.setLong(1, schoolId);
+//                    insertCourseStudentStmt.setLong(2, classId);
+//                    insertCourseStudentStmt.setLong(3, courseId);
+//                    insertCourseStudentStmt.setLong(4, studentId);
+//                    insertCourseStudentStmt.setInt(5, 0); // videoLearned
+//                    insertCourseStudentStmt.setInt(6, videoCount);
+//                    insertCourseStudentStmt.setInt(7, 0); // lastNodeId
+//                    insertCourseStudentStmt.setInt(8, 0); // workLearned
+//                    insertCourseStudentStmt.setInt(9, workCount);
+//                    insertCourseStudentStmt.setInt(10, 0); // examLearned
+//                    insertCourseStudentStmt.setInt(11, examCount);
+//                    insertCourseStudentStmt.setInt(12, 0); // discussJoin
+//                    insertCourseStudentStmt.setInt(13, 0); // discussCount
+//                    insertCourseStudentStmt.setInt(14, 0); // studyTime
+//                    insertCourseStudentStmt.setInt(15, 0); // change
+//                    insertCourseStudentStmt.setInt(16, 0); // calculate
+//                    insertCourseStudentStmt.setTimestamp(17, now);
+//                    insertCourseStudentStmt.addBatch();
+//                    newStudentIds.add(studentId);
+//                }
+//            }
+//
+//            int insertedCount = 0;
+//            if (!newStudentIds.isEmpty()) {
+//                insertCourseStudentStmt.executeBatch();
+//                insertedCount = newStudentIds.size();
+//
+//                // 3. 更新课程人数
+//                String updateStuCountSql = "UPDATE yee_course SET stuCount = stuCount + ? WHERE id = ?";
+//                try (PreparedStatement updateStmt = connection.prepareStatement(updateStuCountSql)) {
+//                    updateStmt.setLong(1, insertedCount);
+//                    updateStmt.setLong(2, courseId);
+//                    updateStmt.executeUpdate();
+//                }
+//
+//                // 4. 查询新增学生的姓名和学号
+//                Map<Long, StudentInfo> studentInfoMap = queryStudentInfo(connection, newStudentIds);
+//
+//                // 5. 批量插入 yee_course_results（带 stuName/stuNumber）
+//                try (PreparedStatement stmt = connection.prepareStatement(INSERT_COURSE_RESULTS_SQL)) {
+//                    for (Long studentId : newStudentIds) {
+//                        StudentInfo info = studentInfoMap.getOrDefault(studentId, new StudentInfo("", ""));
+//                        stmt.setLong(1, schoolId);
+//                        stmt.setLong(2, courseId);
+//                        stmt.setLong(3, studentId);
+//                        stmt.setLong(4, classId);
+//                        stmt.setBigDecimal(5, ZERO);
+//                        stmt.setBigDecimal(6, ZERO);
+//                        stmt.setBigDecimal(7, ZERO);
+//                        stmt.setBigDecimal(8, ZERO);
+//                        stmt.setBigDecimal(9, ZERO);
+//                        stmt.setBigDecimal(10, ZERO);
+//                        stmt.setInt(11, 1);
+//                        stmt.setString(12, info.name);
+//                        stmt.setString(13, info.number);
+//                        stmt.setBigDecimal(14, ZERO);
+//                        stmt.setBigDecimal(15, ZERO);
+//                        stmt.setBigDecimal(16, ZERO);
+//                        stmt.setBigDecimal(17, ZERO);
+//                        stmt.setNull(18, Types.DATE);
+//                        stmt.addBatch();
+//                    }
+//                    stmt.executeBatch();
+//                }
+//            }
+//
+//            connection.commit();
+//            return Result.success("成功添加了 " + insertedCount + " 条记录");
+//
+//        } catch (Exception e) {
+//            e.printStackTrace();
+//            try {
+//                if (connection != null) {
+//                    connection.rollback();
+//                }
+//            } catch (SQLException ignored) {
+//            }
+//            return Result.error("批量导入失败：" + e.getMessage());
+//        } finally {
+//            try {
+//                if (insertCourseStudentStmt != null) insertCourseStudentStmt.close();
+//                if (existsStmt != null) existsStmt.close();
+//                if (connection != null) {
+//                    connection.setAutoCommit(true);
+//                    connection.close();
+//                }
+//            } catch (SQLException ignored) {
+//            }
+//        }
+//    }
 
     @Override
     public Result update(YeeCourseStudent courseStudent) {
@@ -1153,6 +1606,7 @@ public Result getAllStudentsWithCourseType(
             this.name = name;
         }
     }
+
     @Override
     public Result importCourseStudent(int schoolId, long courseId, long classId, MultipartFile file) {
         try {
@@ -1173,11 +1627,9 @@ public Result getAllStudentsWithCourseType(
             List<String> studentNoKeys = Arrays.asList("学号", "studentno", "number", "id");
             List<String> nameKeys = Arrays.asList("姓名", "name", "full_name");
 
-            // 修改：List<String[]> → List<StudentRow>
             List<StudentRow> validRows = new ArrayList<>();
             List<String> errors = new ArrayList<>();
 
-            // 解析文件
             if (originalFilename.toLowerCase().endsWith(".csv")) {
                 parseCsvFile(file, validRows, errors, studentNoKeys, nameKeys);
             } else if (originalFilename.toLowerCase().endsWith(".xls") || originalFilename.toLowerCase().endsWith(".xlsx")) {
@@ -1194,6 +1646,8 @@ public Result getAllStudentsWithCourseType(
             conn.setAutoCommit(false);
 
             int videoCount = 0, workCount = 0, examCount = 0;
+            long discussCountInit = 0;
+
             try (PreparedStatement nodeStmt = conn.prepareStatement(
                     "SELECT COALESCE(SUM(tabVideo),0), COALESCE(SUM(tabWork),0), COALESCE(SUM(tabExam),0) " +
                             "FROM yee_node WHERE courseId = ?")) {
@@ -1207,6 +1661,20 @@ public Result getAllStudentsWithCourseType(
                 }
             }
 
+            // ========= 新增：一次性查询该课程班级可见讨论数量（公共帖0 + 当前班级） =========
+            try (PreparedStatement discussStmt = conn.prepareStatement(
+                    "SELECT COUNT(1) AS cnt FROM yee_discuss WHERE schoolId=? AND courseId=? AND classId IN (0, ?) AND isDelete=0")) {
+                discussStmt.setLong(1, schoolId);
+                discussStmt.setLong(2, courseId);
+                discussStmt.setLong(3, classId);
+                try (ResultSet disRs = discussStmt.executeQuery()) {
+                    if (disRs.next()) {
+                        discussCountInit = disRs.getLong("cnt");
+                    }
+                }
+            }
+            // ==========================================================================
+
             int totalRows = validRows.size();
             int totalSuccess = 0;
             int batchSize = 500;
@@ -1214,7 +1682,6 @@ public Result getAllStudentsWithCourseType(
             try {
                 for (int start = 0; start < validRows.size(); start += batchSize) {
                     int end = Math.min(start + batchSize, validRows.size());
-                    // 修改：subList 类型为 StudentRow
                     List<StudentRow> batch = validRows.subList(start, end);
 
                     StringBuilder sql = new StringBuilder();
@@ -1229,7 +1696,7 @@ public Result getAllStudentsWithCourseType(
                     try (PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
                         int idx = 1;
                         stmt.setLong(idx++, schoolId);
-                        for (StudentRow row : batch) { // ← 使用 StudentRow
+                        for (StudentRow row : batch) {
                             stmt.setString(idx++, row.studentNo);
                             stmt.setString(idx++, row.name);
                         }
@@ -1243,7 +1710,6 @@ public Result getAllStudentsWithCourseType(
                         }
                     }
 
-                    // 构建 studentId -> (name, number) 映射
                     Map<Long, StudentInfo> toInsertMap = new HashMap<>();
                     for (StudentRow row : batch) {
                         String key = row.studentNo + "|" + row.name;
@@ -1251,15 +1717,14 @@ public Result getAllStudentsWithCourseType(
                         if (studentId != null) {
                             toInsertMap.put(studentId, new StudentInfo(row.name, row.studentNo));
                         } else {
-                            if (true) {
-                                errors.add("第 " + row.fileLineNumber + " 行: 学号[" + row.studentNo + "]姓名[" + row.name + "]的学生不存在或已选该课程");
-                            }
+                            errors.add("第 " + row.fileLineNumber + " 行: 学号[" + row.studentNo + "]姓名[" + row.name + "]的学生不存在或已选该课程");
                         }
                     }
 
                     if (!toInsertMap.isEmpty()) {
                         List<Long> toInsert = new ArrayList<>(toInsertMap.keySet());
-                        insertCourseStudents(conn, toInsert, schoolId, courseId, classId, videoCount, workCount, examCount);
+                        // ✅ 传入 discussCountInit
+                        insertCourseStudents(conn, toInsert, schoolId, courseId, classId, videoCount, workCount, examCount, discussCountInit);
                         insertCourseResults(conn, toInsertMap, schoolId, courseId, classId);
                         totalSuccess += toInsertMap.size();
                     }
@@ -1282,7 +1747,6 @@ public Result getAllStudentsWithCourseType(
                 data.put("total", totalRows);
                 data.put("errors", errors);
                 return Result.success(data);
-
             } catch (Exception e) {
                 conn.rollback();
                 e.printStackTrace();
@@ -1296,23 +1760,172 @@ public Result getAllStudentsWithCourseType(
                 } catch (SQLException ignored) {
                 }
             }
-
         } catch (Exception e) {
             e.printStackTrace();
             return Result.error("导入失败: " + e.getMessage());
         }
     }
 
+//    @Override
+//    public Result importCourseStudent(int schoolId, long courseId, long classId, MultipartFile file) {
+//        try {
+//            SlSchool slSchool = slSchoolMapper.selectById(schoolId);
+//            if (slSchool == null || slSchool.getAllow() == 0) {
+//                return Result.error("学校不存在或未审核");
+//            }
+//
+//            if (file == null || file.isEmpty()) {
+//                return Result.error("文件不能为空");
+//            }
+//
+//            String originalFilename = file.getOriginalFilename();
+//            if (originalFilename == null || originalFilename.trim().isEmpty()) {
+//                return Result.error("文件名无效");
+//            }
+//
+//            List<String> studentNoKeys = Arrays.asList("学号", "studentno", "number", "id");
+//            List<String> nameKeys = Arrays.asList("姓名", "name", "full_name");
+//
+//            // 修改：List<String[]> → List<StudentRow>
+//            List<StudentRow> validRows = new ArrayList<>();
+//            List<String> errors = new ArrayList<>();
+//
+//            // 解析文件
+//            if (originalFilename.toLowerCase().endsWith(".csv")) {
+//                parseCsvFile(file, validRows, errors, studentNoKeys, nameKeys);
+//            } else if (originalFilename.toLowerCase().endsWith(".xls") || originalFilename.toLowerCase().endsWith(".xlsx")) {
+//                parseExcelFile(file, validRows, errors, studentNoKeys, nameKeys);
+//            } else {
+//                return Result.error("仅支持 .csv、.xls、.xlsx 格式的文件");
+//            }
+//
+//            if (validRows.isEmpty()) {
+//                return Result.error("没有有效的学生数据");
+//            }
+//
+//            Connection conn = SlaveMysqlConnectionUtil.getConnection(slSchool);
+//            conn.setAutoCommit(false);
+//
+//            int videoCount = 0, workCount = 0, examCount = 0;
+//            try (PreparedStatement nodeStmt = conn.prepareStatement(
+//                    "SELECT COALESCE(SUM(tabVideo),0), COALESCE(SUM(tabWork),0), COALESCE(SUM(tabExam),0) " +
+//                            "FROM yee_node WHERE courseId = ?")) {
+//                nodeStmt.setLong(1, courseId);
+//                try (ResultSet rs = nodeStmt.executeQuery()) {
+//                    if (rs.next()) {
+//                        videoCount = rs.getInt(1);
+//                        workCount = rs.getInt(2);
+//                        examCount = rs.getInt(3);
+//                    }
+//                }
+//            }
+//
+//            int totalRows = validRows.size();
+//            int totalSuccess = 0;
+//            int batchSize = 500;
+//
+//            try {
+//                for (int start = 0; start < validRows.size(); start += batchSize) {
+//                    int end = Math.min(start + batchSize, validRows.size());
+//                    // 修改：subList 类型为 StudentRow
+//                    List<StudentRow> batch = validRows.subList(start, end);
+//
+//                    StringBuilder sql = new StringBuilder();
+//                    sql.append("SELECT s.id, s.number, s.name FROM yee_student s WHERE s.schoolId = ? AND (");
+//                    for (int i = 0; i < batch.size(); i++) {
+//                        if (i > 0) sql.append(" OR ");
+//                        sql.append("(s.number = ? AND s.name = ?)");
+//                    }
+//                    sql.append(") AND NOT EXISTS (SELECT 1 FROM yee_course_student cs WHERE cs.courseId = ? AND cs.studentId = s.id)");
+//
+//                    Map<String, Long> validStudentMap = new HashMap<>();
+//                    try (PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
+//                        int idx = 1;
+//                        stmt.setLong(idx++, schoolId);
+//                        for (StudentRow row : batch) { // ← 使用 StudentRow
+//                            stmt.setString(idx++, row.studentNo);
+//                            stmt.setString(idx++, row.name);
+//                        }
+//                        stmt.setLong(idx++, courseId);
+//
+//                        try (ResultSet rs = stmt.executeQuery()) {
+//                            while (rs.next()) {
+//                                String key = rs.getString("number") + "|" + rs.getString("name");
+//                                validStudentMap.put(key, rs.getLong("id"));
+//                            }
+//                        }
+//                    }
+//
+//                    // 构建 studentId -> (name, number) 映射
+//                    Map<Long, StudentInfo> toInsertMap = new HashMap<>();
+//                    for (StudentRow row : batch) {
+//                        String key = row.studentNo + "|" + row.name;
+//                        Long studentId = validStudentMap.get(key);
+//                        if (studentId != null) {
+//                            toInsertMap.put(studentId, new StudentInfo(row.name, row.studentNo));
+//                        } else {
+//                            if (true) {
+//                                errors.add("第 " + row.fileLineNumber + " 行: 学号[" + row.studentNo + "]姓名[" + row.name + "]的学生不存在或已选该课程");
+//                            }
+//                        }
+//                    }
+//
+//                    if (!toInsertMap.isEmpty()) {
+//                        List<Long> toInsert = new ArrayList<>(toInsertMap.keySet());
+//                        insertCourseStudents(conn, toInsert, schoolId, courseId, classId, videoCount, workCount, examCount);
+//                        insertCourseResults(conn, toInsertMap, schoolId, courseId, classId);
+//                        totalSuccess += toInsertMap.size();
+//                    }
+//                }
+//
+//                if (totalSuccess > 0) {
+//                    try (PreparedStatement updateStmt = conn.prepareStatement(
+//                            "UPDATE yee_course SET stuCount = stuCount + ? WHERE id = ?")) {
+//                        updateStmt.setInt(1, totalSuccess);
+//                        updateStmt.setLong(2, courseId);
+//                        updateStmt.executeUpdate();
+//                    }
+//                }
+//
+//                conn.commit();
+//
+//                Map<String, Object> data = new HashMap<>();
+//                data.put("success", totalSuccess);
+//                data.put("failed", totalRows - totalSuccess);
+//                data.put("total", totalRows);
+//                data.put("errors", errors);
+//                return Result.success(data);
+//
+//            } catch (Exception e) {
+//                conn.rollback();
+//                e.printStackTrace();
+//                return Result.error("导入过程中发生错误: " + e.getMessage());
+//            } finally {
+//                try {
+//                    if (conn != null) {
+//                        conn.setAutoCommit(true);
+//                        conn.close();
+//                    }
+//                } catch (SQLException ignored) {
+//                }
+//            }
+//
+//        } catch (Exception e) {
+//            e.printStackTrace();
+//            return Result.error("导入失败: " + e.getMessage());
+//        }
+//    }
+
     // --- 辅助方法：批量插入 yee_course_student ---
     private void insertCourseStudents(Connection conn, List<Long> studentIds, long schoolId, long courseId, long classId,
-                                      int videoCount, int workCount, int examCount) throws SQLException {
+                                      int videoCount, int workCount, int examCount, long discussCountInit) throws SQLException {
         String sql = """
-    INSERT INTO yee_course_student (
-        studentId, schoolId, courseId, classId,
-        videoLearned, videoCount, workLearned, workCount,
-        examLearned, examCount, discussJoin, discussCount,
-        studyTime, `change`, calculate, addTime
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+        INSERT INTO yee_course_student (
+            studentId, schoolId, courseId, classId,
+            videoLearned, videoCount, workLearned, workCount,
+            examLearned, examCount, discussJoin, discussCount,
+            studyTime, `change`, calculate, addTime
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
     """;
         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             for (Long id : studentIds) {
@@ -1320,22 +1933,55 @@ public Result getAllStudentsWithCourseType(
                 stmt.setLong(2, schoolId);
                 stmt.setLong(3, courseId);
                 stmt.setLong(4, classId);
-                stmt.setInt(5, 0);
+                stmt.setInt(5, 0);             // videoLearned
                 stmt.setInt(6, videoCount);
-                stmt.setInt(7, 0);
+                stmt.setInt(7, 0);             // workLearned
                 stmt.setInt(8, workCount);
-                stmt.setInt(9, 0);
+                stmt.setInt(9, 0);             // examLearned
                 stmt.setInt(10, examCount);
-                stmt.setInt(11, 0);
-                stmt.setInt(12, 0);
-                stmt.setInt(13, 0);
-                stmt.setInt(14, 0);
-                stmt.setInt(15, 0);
+                stmt.setInt(11, 0);            // discussJoin
+                stmt.setLong(12, discussCountInit); // ✅ discussCount，原来这里写死0
+                stmt.setInt(13, 0);            // studyTime
+                stmt.setInt(14, 0);            // change
+                stmt.setInt(15, 0);            // calculate
                 stmt.addBatch();
             }
             stmt.executeBatch();
         }
     }
+
+//    private void insertCourseStudents(Connection conn, List<Long> studentIds, long schoolId, long courseId, long classId,
+//                                      int videoCount, int workCount, int examCount) throws SQLException {
+//        String sql = """
+//    INSERT INTO yee_course_student (
+//        studentId, schoolId, courseId, classId,
+//        videoLearned, videoCount, workLearned, workCount,
+//        examLearned, examCount, discussJoin, discussCount,
+//        studyTime, `change`, calculate, addTime
+//    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+//    """;
+//        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+//            for (Long id : studentIds) {
+//                stmt.setLong(1, id);
+//                stmt.setLong(2, schoolId);
+//                stmt.setLong(3, courseId);
+//                stmt.setLong(4, classId);
+//                stmt.setInt(5, 0);
+//                stmt.setInt(6, videoCount);
+//                stmt.setInt(7, 0);
+//                stmt.setInt(8, workCount);
+//                stmt.setInt(9, 0);
+//                stmt.setInt(10, examCount);
+//                stmt.setInt(11, 0);
+//                stmt.setInt(12, 0);
+//                stmt.setInt(13, 0);
+//                stmt.setInt(14, 0);
+//                stmt.setInt(15, 0);
+//                stmt.addBatch();
+//            }
+//            stmt.executeBatch();
+//        }
+//    }
 
     // --- 辅助方法：批量插入 yee_course_results ---
     private void insertCourseResults(Connection conn,

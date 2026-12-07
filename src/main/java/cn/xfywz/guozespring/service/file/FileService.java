@@ -1,5 +1,6 @@
 package cn.xfywz.guozespring.service.file;
 
+import cn.xfywz.guozespring.config.FileProp;
 import cn.xfywz.guozespring.entity.dto.MultipartInitResponse;
 import cn.xfywz.guozespring.entity.file.CosFile;
 import cn.xfywz.guozespring.entity.file.CosFilePart;
@@ -15,6 +16,7 @@ import com.qcloud.cos.model.*;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -39,6 +41,8 @@ public class FileService extends ServiceImpl<CosFileMapper, CosFile> {
     private String bucketName;
     @Value("${cos.region}")
     private String region;
+    @Autowired
+    private FileProp fileProp;
 
     private final COSClient cosClient;
     private final CosFilePartMapper cosFilePartMapper;
@@ -123,7 +127,8 @@ public class FileService extends ServiceImpl<CosFileMapper, CosFile> {
         if (completedFile != null) {
             MultipartInitResponse resp = new MultipartInitResponse();
             resp.setInstantUpload(true);
-            resp.setUrl(completedFile.getUrl());
+            String cdnUrl = buildCdnUrl(fileProp.getCdnDomain(), completedFile.getObjectKey());
+            resp.setUrl(cdnUrl);
             return FileResult.success(resp);
         }
 
@@ -401,7 +406,10 @@ public class FileService extends ServiceImpl<CosFileMapper, CosFile> {
     
         try {
             CompleteMultipartUploadResult result = cosClient.completeMultipartUpload(req);
-            return updateFileStatusAndCleanParts(file, result.getLocation());
+//            return updateFileStatusAndCleanParts(file, result.getLocation());
+            String cdnUrl = buildCdnUrl(fileProp.getCdnDomain(), file.getObjectKey());
+            return updateFileStatusAndCleanParts(file, cdnUrl);
+
         } catch (Exception e) {
             file.setStatus(STATUS_FAILED);
             file.setUniqHash(null); // 清空唯一约束字段
@@ -525,5 +533,13 @@ public class FileService extends ServiceImpl<CosFileMapper, CosFile> {
         }
     }
 
+    /**
+     * 拼接 CDN 访问地址，自动处理斜杠
+     */
+    private String buildCdnUrl(String cdnDomain, String objectKey) {
+        String base = cdnDomain.endsWith("/") ? cdnDomain.substring(0, cdnDomain.length() - 1) : cdnDomain;
+        String path = objectKey.startsWith("/") ? objectKey.substring(1) : objectKey;
+        return base + "/" + path;
+    }
 
 }

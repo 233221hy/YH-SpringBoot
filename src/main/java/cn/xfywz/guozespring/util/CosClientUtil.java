@@ -52,7 +52,8 @@ public class CosClientUtil {
             PutObjectResult putObjectResult = cosClient.putObject(putObjectRequest);
             //返回上传文件路径
             //https://ggkt-atguigu-1310644373.cos.ap-beijing.myqcloud.com/01.jpg
-            return "https://"+bucketName+"."+"cos"+"."+COSConfig.END_POINT+".myqcloud.com"+"/"+key;
+//            return "https://"+bucketName+"."+"cos"+"."+COSConfig.END_POINT+".myqcloud.com"+"/"+key;
+            return "https://" + COSConfig.CDN_DOMAIN + "/" + key;
         } catch (Exception e) {
             return null; // 失败返回 null，便于上层判断
         } finally {
@@ -87,7 +88,8 @@ public class CosClientUtil {
                     inputStream,
                     objectMetadata);
             PutObjectResult putObjectResult = cosClient.putObject(putObjectRequest);
-            return "https://"+bucketName+"."+"cos"+"."+COSConfig.END_POINT+".myqcloud.com"+"/"+key;
+//            return "https://"+bucketName+"."+"cos"+"."+COSConfig.END_POINT+".myqcloud.com"+"/"+key;
+            return "https://" + COSConfig.CDN_DOMAIN + "/" + key;
         } catch (Exception e) {
             return null; // 失败返回 null
         } finally {

@@ -73,56 +73,132 @@ public class YeeExamServiceImpl implements YeeExamService {
     @Autowired
     private DatabaseUtil databaseUtil;
 
-    @Override
-    public Result selectAll(int schoolId, Integer courseId, Integer classId, String title) throws Exception {
-        // 横批显示
-        Map<String, Integer> totalWorkStats = getTotalWorkStats(schoolId, courseId, classId);
+//    @Override
+//    public Result selectAll(int schoolId, Integer courseId, Integer classId, String title) throws Exception {
+//        // 横批显示
+//        Map<String, Integer> totalWorkStats = getTotalWorkStats(schoolId, courseId, classId);
+//
+//        // ****************************
+//        // 原始列表
+//        List<Map<String, Object>> workList = getWorkDetailsByCourseAndSchool(schoolId, courseId, classId, title);
+//
+//        // 过滤掉chapterName 为null的数据 workList
+//        workList = workList.stream().filter(work -> work.get("chapterName") != null).collect(Collectors.toList());
+//
+//
+//        // 结构化列表
+//        List<WorkReportVO> workReportVOS = buildWorkReport(workList);
+//
+//        // 查询yee_exam_record 表 记录
+//        List<Map<String, Object>> workRecordList = getWorkRecordDetails(schoolId, courseId, classId);
+//
+//        // 遍历workReportVOS中的works数组, 再根据works数组里面的id 和 workRecordList 数组中的examId进行关联 然后 赋值submitted,unSubmitted,marked, unMarked 这四个字段根据workRecordList 数组中的值
+//        workReportVOS.stream().forEach(workItem -> {
+//            workItem.getWorks().stream().forEach(work -> {
+//                int submitted = 0;
+//                int unSubmitted = work.getTotalNum();
+//                int marked = 0;
+//                int unMarked = 0;
+//                workRecordList.stream().forEach(workRecord -> {
+//                    if (workRecord.get("examId").equals(work.getId())) {
+//                        work.setSubmitted(submitted + 1);
+//                        work.setUnSubmitted(unSubmitted - 1);
+//                        work.setMarked(workRecord.get("state").equals(3) ? marked + 1 : marked);
+//                        work.setUnMarked(workRecord.get("state").equals(2) ? unMarked + 1 : unMarked);
+//                    }
+//                });
+//                // 如果未能匹配上提交数据 则是未提交
+//                if (work.getSubmitted() == 0) {
+//                    work.setUnSubmitted(work.getTotalNum());
+//                }
+//            });
+//        });
+//
+//
+//        // 列表返回
+//        Map<String, Object> result = new HashMap<>();
+//        result.put("row", totalWorkStats);
+////        result.put("workList", workList);
+//        result.put("exam", workReportVOS);
+////        result.put("workRecordList", workRecordList);
+//        return Result.success(result);
+//    }
+@Override
+public Result selectAll(int schoolId, Integer courseId, Integer classId, String title) throws Exception {
+    // 顶部汇总
+    Map<String, Integer> totalWorkStats = getTotalWorkStats(schoolId, courseId, classId);
 
-        // ****************************
-        // 原始列表
-        List<Map<String, Object>> workList = getWorkDetailsByCourseAndSchool(schoolId, courseId, classId, title);
+    // 原始考试列表
+    List<Map<String, Object>> workList = getWorkDetailsByCourseAndSchool(schoolId, courseId, classId, title);
+    workList = workList.stream()
+            .filter(work -> work.get("chapterName") != null)
+            .collect(Collectors.toList());
 
-        // 过滤掉chapterName 为null的数据 workList
-        workList = workList.stream().filter(work -> work.get("chapterName") != null).collect(Collectors.toList());
+    // 收集所有考试ID
+    List<Integer> allExamIds = workList.stream()
+            .map(row -> ((Number) row.get("id")).intValue())
+            .collect(Collectors.toList());
 
-
-        // 结构化列表
-        List<WorkReportVO> workReportVOS = buildWorkReport(workList);
-
-        // 查询yee_exam_record 表 记录
-        List<Map<String, Object>> workRecordList = getWorkRecordDetails(schoolId, courseId, classId);
-
-        // 遍历workReportVOS中的works数组, 再根据works数组里面的id 和 workRecordList 数组中的examId进行关联 然后 赋值submitted,unSubmitted,marked, unMarked 这四个字段根据workRecordList 数组中的值
-        workReportVOS.stream().forEach(workItem -> {
-            workItem.getWorks().stream().forEach(work -> {
-                int submitted = 0;
-                int unSubmitted = work.getTotalNum();
-                int marked = 0;
-                int unMarked = 0;
-                workRecordList.stream().forEach(workRecord -> {
-                    if (workRecord.get("examId").equals(work.getId())) {
-                        work.setSubmitted(submitted + 1);
-                        work.setUnSubmitted(unSubmitted - 1);
-                        work.setMarked(workRecord.get("state").equals(3) ? marked + 1 : marked);
-                        work.setUnMarked(workRecord.get("state").equals(2) ? unMarked + 1 : unMarked);
-                    }
-                });
-                // 如果未能匹配上提交数据 则是未提交
-                if (work.getSubmitted() == 0) {
-                    work.setUnSubmitted(work.getTotalNum());
-                }
-            });
-        });
-
-
-        // 列表返回
-        Map<String, Object> result = new HashMap<>();
-        result.put("row", totalWorkStats);
-//        result.put("workList", workList);
-        result.put("exam", workReportVOS);
-//        result.put("workRecordList", workRecordList);
-        return Result.success(result);
+    // 拿到每场考试目标学生总数
+    List<Map<String, Object>> targetList = getExamTargetStudentCountList(schoolId, courseId, classId, allExamIds);
+    Map<Integer, Integer> targetMap = new HashMap<>();
+    for (Map<String, Object> row : targetList) {
+        Integer examId = ((Number) row.get("examId")).intValue();
+        Integer cnt = ((Number) row.get("targetCount")).intValue();
+        targetMap.put(examId, cnt);
     }
+
+    // 结构化，传入人数映射
+    List<WorkReportVO> workReportVOS = buildWorkReport(workList, targetMap);
+
+    // 查询 yee_exam_record
+    List<Map<String, Object>> workRecordList = getWorkRecordDetails(schoolId, courseId, classId);
+
+    // examId -> userId -> 记录，学生去重
+    Map<Integer, Map<Integer, Map<String, Object>>> examUserMap = new HashMap<>();
+    for (Map<String, Object> r : workRecordList) {
+        Integer examId = ((Number) r.get("examId")).intValue();
+        Integer userId = ((Number) r.get("userId")).intValue();
+        examUserMap.computeIfAbsent(examId, k -> new HashMap<>()).put(userId, r);
+    }
+
+    // 回填统计
+    for (WorkReportVO chapter : workReportVOS) {
+        for (WorkReportVO.WorkItem work : chapter.getWorks()) {
+            Map<Integer, Map<String, Object>> userRecordMap = examUserMap.getOrDefault(work.getId(), Collections.emptyMap());
+
+            int submitted = userRecordMap.size();
+            int marked = 0;
+            int unMarked = 0;
+            for (Map<String, Object> rec : userRecordMap.values()) {
+                Object stateObj = rec.get("state");
+                if (stateObj instanceof Number num) {
+                    int state = num.intValue();
+                    if (state == 2) {
+                        unMarked++;
+                    } else if (state == 3) {
+                        marked++;
+                    }
+                }
+            }
+
+            int totalNum = work.getTotalNum();
+            int unSubmitted = totalNum - submitted;
+            if (unSubmitted < 0) unSubmitted = 0;
+
+            work.setSubmitted(submitted);
+            work.setUnSubmitted(unSubmitted);
+            work.setMarked(marked);
+            work.setUnMarked(unMarked);
+        }
+    }
+
+    Map<String, Object> result = new HashMap<>();
+    result.put("row", totalWorkStats);
+    result.put("exam", workReportVOS);
+    return Result.success(result);
+}
+
 
     @Override
     public Result selectRecordAll(int schoolId, Integer courseId, Integer nodeId, Integer classId) {
@@ -4330,7 +4406,7 @@ private void updateWorkRecordScore(int schoolId, Integer userId, Integer examId,
     /**
      * 将原始数据转换为章节分组、考试去重的统计结构
      */
-    public static List<WorkReportVO> buildWorkReport(List<Map<String, Object>> workList) {
+    public static List<WorkReportVO> buildWorkReport(List<Map<String, Object>> workList, Map<Integer, Integer> targetMap) {
         return workList.stream()
                 .collect(Collectors.groupingBy(
                         row -> (String) row.get("chapterName"),
@@ -4344,29 +4420,24 @@ private void updateWorkRecordScore(int schoolId, Integer userId, Integer examId,
                     chapter.setWorks(new ArrayList<>());
 
                     Map<Integer, WorkReportVO.WorkItem> workMap = new LinkedHashMap<>();
-
                     for (Map<String, Object> row : entry.getValue()) {
-                        Integer workId = ((Number) row.get("id")).intValue();
-
-                        WorkReportVO.WorkItem item = workMap.computeIfAbsent(workId, k -> {
+                        Integer examId = ((Number) row.get("id")).intValue();
+                        WorkReportVO.WorkItem item = workMap.computeIfAbsent(examId, k -> {
                             WorkReportVO.WorkItem newItem = new WorkReportVO.WorkItem();
-                            newItem.setId(workId);
+                            newItem.setId(examId);
                             newItem.setTitle((String) row.get("title"));
-//                            newItem.setType((Integer) row.get("type")); // 2:"考试", 1:"练习"
-                            newItem.setEndTime(WorkReportVO.formatTimestamp((Integer)row.get("endTime")));
+                            newItem.setEndTime(WorkReportVO.formatTimestamp((Integer) row.get("endTime")));
+                            // 取目标人数，找不到默认 0
+                            newItem.setTotalNum(targetMap.getOrDefault(examId, 0));
                             return newItem;
                         });
-
-                        // 统计总人数
-                        item.setTotalNum(item.getTotalNum() + 1);
-
                     }
-
                     chapter.setWorks(new ArrayList<>(workMap.values()));
                     return chapter;
                 })
                 .collect(Collectors.toList());
     }
+
 
 
     /**
@@ -5762,5 +5833,70 @@ private void updateWorkRecordScore(int schoolId, Integer userId, Integer examId,
 
         return result;
     }
+    private List<Map<String, Object>> getExamTargetStudentCountList(int schoolId, Integer courseId, Integer classId, List<Integer> examIdList) throws Exception {
+        Connection conn = null;
+        PreparedStatement st = null;
+        ResultSet rs = null;
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (examIdList.isEmpty()) {
+            return result;
+        }
+        try {
+            SlSchool slSchool = slSchoolMapper.selectById(schoolId);
+            if (slSchool == null || slSchool.getAllow() == 0) {
+                throw new Exception("学校不存在或未审核");
+            }
+            conn = SlaveMysqlConnectionUtil.getConnection(slSchool);
+
+            StringBuilder sqlBuilder = new StringBuilder();
+            List<Object> params = new ArrayList<>();
+
+            sqlBuilder.append("SELECT e.id AS examId, COUNT(DISTINCT s.studentId) AS targetCount ");
+            sqlBuilder.append("FROM yee_exam e ");
+            sqlBuilder.append("LEFT JOIN yee_course_student s ");
+            sqlBuilder.append("ON e.schoolId = s.schoolId AND e.courseId = s.courseId ");
+
+            sqlBuilder.append(" WHERE e.schoolId = ? AND e.courseId = ? ");
+            params.add(schoolId);
+            params.add(courseId);
+
+            if (classId != null) {
+                sqlBuilder.append(" AND s.classId = ? ");
+                params.add(classId);
+            }
+
+            // 修正：类型转为字符串匹配 classList 内字符串班级编号
+            sqlBuilder.append(" AND (e.classList IS NULL OR JSON_LENGTH(e.classList) = 0 OR JSON_CONTAINS(e.classList, JSON_ARRAY(CAST(s.classId AS CHAR)))) ");
+
+            sqlBuilder.append(" AND e.id IN (");
+            for (int i = 0; i < examIdList.size(); i++) {
+                if (i > 0) sqlBuilder.append(",");
+                sqlBuilder.append("?");
+                params.add(examIdList.get(i));
+            }
+            sqlBuilder.append(") ");
+            sqlBuilder.append(" GROUP BY e.id ");
+
+            st = conn.prepareStatement(sqlBuilder.toString());
+            for (int i = 0; i < params.size(); i++) {
+                st.setObject(i + 1, params.get(i));
+            }
+            rs = st.executeQuery();
+            while (rs.next()) {
+                Map<String, Object> row = new HashMap<>();
+                row.put("examId", rs.getInt("examId"));
+                row.put("targetCount", rs.getInt("targetCount"));
+                result.add(row);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            throw new Exception("统计考试目标学生人数失败", e);
+        } finally {
+            closeResultSetAndStatement(rs, st);
+            closeConnection(conn);
+        }
+        return result;
+    }
+
 }
 
