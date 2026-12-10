@@ -92,8 +92,8 @@ file:
   cdnDomain: s3.haiqikeji.com
 
 cos:
-#  secretId: AKIDjbHk3HhvwjZHn8IFxSlrjYAC2hAPQDpE
-#  secretKey: JOFvOdeSwGNI1Ys33qRq22rUwEJBrLch
+  secretId: AKIDjbHk3HhvwjZHn8IFxSlrjYAC2hAPQDpE
+  secretKey: JOFvOdeSwGNI1Ys33qRq22rUwEJBrLch
   region: ap-nanjing
   bucketName: guozejiaoyu-1317857445
 sts:

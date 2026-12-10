@@ -2,6 +2,8 @@ package cn.xfywz.guozespring.entity.vo;
 
 import lombok.Data;
 import lombok.NoArgsConstructor;
+
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -18,4 +20,13 @@ public class GlobalStatsVO {
     private Long assessmentCount;      // 课程测评总数(考试+作业)
     private Long examPersonCount;      // 考试人数汇总
     private Map<String, Long> schoolCourseSelectCountMap; // 各学校选课人数
+    private List<Map<String, Object>> courseNameRankList;
+
+    public List<Map<String, Object>> getCourseNameRankList() {
+        return courseNameRankList;
+    }
+
+    public void setCourseNameRankList(List<Map<String, Object>> courseNameRankList) {
+        this.courseNameRankList = courseNameRankList;
+    }
 }
