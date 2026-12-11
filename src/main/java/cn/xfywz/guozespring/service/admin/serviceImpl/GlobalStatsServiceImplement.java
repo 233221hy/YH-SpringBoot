@@ -1,6 +1,7 @@
 package cn.xfywz.guozespring.service.admin.serviceImpl;
 
 import cn.xfywz.guozespring.entity.mhmain.SlSchool;
+import cn.xfywz.guozespring.entity.vo.CourseRankVO;
 import cn.xfywz.guozespring.entity.vo.GlobalStatsVO;
 import cn.xfywz.guozespring.mapper.SlSchoolMapper;
 import cn.xfywz.guozespring.service.admin.GlobalStatsService;
@@ -28,7 +29,30 @@ public class GlobalStatsServiceImplement implements GlobalStatsService {
     private StringRedisTemplate redisTemplate;
 
     private static final String CACHE_KEY_PREFIX = "global:stats:school:";
-    private static final long CACHE_EXPIRE_SECONDS = 3600 * 24;
+    private static final long CACHE_EXPIRE_BASE_SECONDS = 3600 * 24;
+    private static final long CACHE_EXPIRE_RANDOM_RANGE = 600;
+
+    private static final String METRIC_TEACHING_CLASS = "teachingClassCount";
+    private static final String METRIC_QUESTION = "questionCount";
+    private static final String METRIC_COURSE = "courseCount";
+    private static final String METRIC_TEACHER = "teacherCount";
+    private static final String METRIC_STUDENT = "studentCount";
+    private static final String METRIC_EXAM = "examCount";
+    private static final String METRIC_WORK = "workCount";
+    private static final String METRIC_EXAM_RECORD = "examRecordCount";
+    private static final String METRIC_COURSE_SELECT = "courseSelectCount";
+
+    private static final Set<String> REQUIRED_METRICS = Set.of(
+            METRIC_TEACHING_CLASS,
+            METRIC_QUESTION,
+            METRIC_COURSE,
+            METRIC_TEACHER,
+            METRIC_STUDENT,
+            METRIC_EXAM,
+            METRIC_WORK,
+            METRIC_EXAM_RECORD,
+            METRIC_COURSE_SELECT
+    );
 
     private static final String SCHOOL_STATS_SQL = """
             SELECT 'teachingClassCount' AS metric, COUNT(*) AS value FROM yee_classes
@@ -50,7 +74,6 @@ public class GlobalStatsServiceImplement implements GlobalStatsService {
             SELECT 'courseSelectCount', COUNT(*) FROM yee_course_student
             """;
 
-    // 本校：按 name 分组，过滤空名称，本校降序取前3
     private static final String COURSE_TOP3_SQL = """
             SELECT c.name AS courseName, COUNT(c.id) AS courseCount
             FROM yee_course c
@@ -76,9 +99,8 @@ public class GlobalStatsServiceImplement implements GlobalStatsService {
         long workTotal = 0;
         long examRecordTotal = 0;
         Map<String, Long> schoolCourseSelectCountMap = new HashMap<>();
-
-        // 存放所有学校的前3条，同名不同学校分开保存，不累加
-        List<Map<String, Object>> allSchoolTop3List = new ArrayList<>();
+        List<CourseRankVO> allSchoolTop3List = new ArrayList<>();
+        boolean hasPartialError = false;
 
         for (SlSchool school : schools) {
             try {
@@ -88,33 +110,35 @@ public class GlobalStatsServiceImplement implements GlobalStatsService {
                     cacheSchoolStats(school.getId(), schoolStats);
                 }
 
-                teachingClassTotal += schoolStats.getOrDefault("teachingClassCount", 0L);
-                questionTotal += schoolStats.getOrDefault("questionCount", 0L);
-                courseTotal += schoolStats.getOrDefault("courseCount", 0L);
-                teacherTotal += schoolStats.getOrDefault("teacherCount", 0L);
-                studentTotal += schoolStats.getOrDefault("studentCount", 0L);
-                examTotal += schoolStats.getOrDefault("examCount", 0L);
-                workTotal += schoolStats.getOrDefault("workCount", 0L);
-                examRecordTotal += schoolStats.getOrDefault("examRecordCount", 0L);
-                schoolCourseSelectCountMap.put(school.getName(),
-                        schoolStats.getOrDefault("courseSelectCount", 0L));
+                // 校验指标完整性
+                Set<String> missing = new HashSet<>(REQUIRED_METRICS);
+                missing.removeAll(schoolStats.keySet());
+                if (!missing.isEmpty()) {
+                    log.warn("学校 {} 统计指标缺失：{}", school.getId(), missing);
+                }
 
-                // 查询该校前三名课程
-                List<Map<String, Object>> schoolTop3 = querySchoolCourseTop3(school.getId());
+                teachingClassTotal += schoolStats.getOrDefault(METRIC_TEACHING_CLASS, 0L);
+                questionTotal += schoolStats.getOrDefault(METRIC_QUESTION, 0L);
+                courseTotal += schoolStats.getOrDefault(METRIC_COURSE, 0L);
+                teacherTotal += schoolStats.getOrDefault(METRIC_TEACHER, 0L);
+                studentTotal += schoolStats.getOrDefault(METRIC_STUDENT, 0L);
+                examTotal += schoolStats.getOrDefault(METRIC_EXAM, 0L);
+                workTotal += schoolStats.getOrDefault(METRIC_WORK, 0L);
+                examRecordTotal += schoolStats.getOrDefault(METRIC_EXAM_RECORD, 0L);
+                schoolCourseSelectCountMap.put(school.getName(),
+                        schoolStats.getOrDefault(METRIC_COURSE_SELECT, 0L));
+
+                List<CourseRankVO> schoolTop3 = querySchoolCourseTop3(school.getId());
                 allSchoolTop3List.addAll(schoolTop3);
 
             } catch (Exception e) {
+                hasPartialError = true;
                 log.error("统计学校 {} 数据失败，跳过该学校", school.getId(), e);
             }
         }
 
-        // 全部收集完毕，统一排序，全局取前10
-        List<Map<String, Object>> finalRankList = allSchoolTop3List.stream()
-                .sorted((a, b) -> {
-                    Long v1 = ((Number) a.get("courseCount")).longValue();
-                    Long v2 = ((Number) b.get("courseCount")).longValue();
-                    return Long.compare(v2, v1);
-                })
+        List<CourseRankVO> finalRankList = allSchoolTop3List.stream()
+                .sorted(Comparator.comparingLong(CourseRankVO::getCourseCount).reversed())
                 .limit(10)
                 .collect(Collectors.toList());
 
@@ -128,6 +152,7 @@ public class GlobalStatsServiceImplement implements GlobalStatsService {
         vo.setExamPersonCount(examRecordTotal);
         vo.setSchoolCourseSelectCountMap(schoolCourseSelectCountMap);
         vo.setCourseNameRankList(finalRankList);
+        vo.setHasPartialError(hasPartialError);
 
         return vo;
     }
@@ -147,7 +172,6 @@ public class GlobalStatsServiceImplement implements GlobalStatsService {
             }
             return stats;
         } catch (Exception e) {
-            log.warn("读取 Redis 缓存失败, key={}", key, e);
             return null;
         }
     }
@@ -158,7 +182,8 @@ public class GlobalStatsServiceImplement implements GlobalStatsService {
             Map<String, String> stringStats = new HashMap<>();
             stats.forEach((k, v) -> stringStats.put(k, String.valueOf(v)));
             redisTemplate.opsForHash().putAll(key, stringStats);
-            redisTemplate.expire(key, CACHE_EXPIRE_SECONDS, TimeUnit.SECONDS);
+            long expire = CACHE_EXPIRE_BASE_SECONDS + new Random().nextLong(CACHE_EXPIRE_RANDOM_RANGE);
+            redisTemplate.expire(key, expire, TimeUnit.SECONDS);
         } catch (Exception e) {
             log.warn("写入 Redis 缓存失败, key={}", key, e);
         }
@@ -184,18 +209,18 @@ public class GlobalStatsServiceImplement implements GlobalStatsService {
         );
     }
 
-    private List<Map<String, Object>> querySchoolCourseTop3(Integer schoolId) {
+    private List<CourseRankVO> querySchoolCourseTop3(Integer schoolId) {
         return databaseUtil.executeQuery(
                 schoolId,
                 COURSE_TOP3_SQL,
                 rs -> {
-                    List<Map<String, Object>> list = new ArrayList<>();
+                    List<CourseRankVO> list = new ArrayList<>();
                     try {
                         while (rs.next()) {
-                            Map<String, Object> row = new HashMap<>();
-                            row.put("courseName", rs.getString("courseName"));
-                            row.put("courseCount", rs.getLong("courseCount"));
-                            list.add(row);
+                            CourseRankVO vo = new CourseRankVO();
+                            vo.setCourseName(rs.getString("courseName"));
+                            vo.setCourseCount(rs.getLong("courseCount"));
+                            list.add(vo);
                         }
                     } catch (SQLException e) {
                         throw new RuntimeException("解析本校课程TOP3失败", e);
@@ -205,6 +230,7 @@ public class GlobalStatsServiceImplement implements GlobalStatsService {
         );
     }
 }
+
 
 
 
