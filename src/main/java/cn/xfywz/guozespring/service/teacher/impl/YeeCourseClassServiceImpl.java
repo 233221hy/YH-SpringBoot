@@ -40,25 +40,177 @@ public class YeeCourseClassServiceImpl implements YeeCourseClassService {
         yeeCourseClass.setAddDate(rs.getDate("addDate"));
         return yeeCourseClass;
     }
+//    @Override
+//    public Result selectAll(int schoolId, long courseId, int pageNum, int pageSize) throws Exception {
+//        SlSchool slSchool = slSchoolMapper.selectById(schoolId);
+//        if (slSchool == null || slSchool.getAllow() == 0) {
+//            return Result.error("学校不存在或未审核");
+//        }
+//
+//        // 从 AOP 鉴权存入的请求上下文获取用户身份
+//        JSONObject subjectJson = CurrentUserUtil.getCurrentUserSubject();
+//        Long currentUserId = CurrentUserUtil.getCurrentUserId();
+//
+//        // 判断是否为教师（subject 中有 yeeManage）
+//        boolean isTeacher = subjectJson != null && subjectJson.containsKey("yeeManage");
+//
+//        if (isTeacher) {
+//            StringBuilder sqlBuilder = new StringBuilder();
+//            List<Object> params = new ArrayList<>();
+//
+//            sqlBuilder.append("""
+//            SELECT
+//                c.id,
+//                c.name,
+//                c.courseId,
+//                c.teacherId,
+//                c.schoolId,
+//                c.allow,
+//                c.addTime,
+//                c.createId,
+//                c.change,
+//                c.calculate,
+//                ycsr.announce,
+//                COALESCE(s.studentNum, 0) AS studentNum,
+//                m.name AS teacherName
+//            FROM yee_course_class c
+//            LEFT JOIN (
+//                SELECT classId, COUNT(*) AS studentNum
+//                FROM yee_course_student
+//                WHERE courseId = ?
+//                GROUP BY classId
+//            ) s ON c.id = s.classId
+//            LEFT JOIN yee_manage m ON c.teacherId = m.id
+//            LEFT JOIN (
+//                SELECT r.classId, r.courseId, r.schoolId, r.announce
+//                FROM yee_course_score_rules r
+//                INNER JOIN (
+//                    SELECT classId, courseId, schoolId, MAX(updateTime) AS maxUpdate
+//                    FROM yee_course_score_rules
+//                    GROUP BY classId, courseId, schoolId
+//                ) latest ON latest.classId = r.classId AND latest.courseId = r.courseId AND latest.schoolId = r.schoolId AND r.updateTime = latest.maxUpdate
+//            ) ycsr ON ycsr.classId = c.id AND ycsr.schoolId = c.schoolId AND ycsr.courseId = c.courseId
+//            WHERE c.courseId = ? AND c.schoolId = ?
+//        """);
+//
+//            params.add(courseId);
+//            params.add(courseId);
+//            params.add(schoolId);
+//
+//            try {
+//                AuthDataPermissionUtil.buildDataPermission(sqlBuilder, params, "c.courseId", "c.id");
+//            } catch (Exception e) {}
+//
+//            sqlBuilder.append(" ORDER BY c.addTime DESC ");
+//            String countSql = "SELECT COUNT(*) FROM (" + sqlBuilder + ") AS temp";
+//            int offset = (pageNum - 1) * pageSize;
+//            sqlBuilder.append(" LIMIT ? OFFSET ? ");
+//            List<Object> pageParams = new ArrayList<>(params);
+//            pageParams.add(pageSize);
+//            pageParams.add(offset);
+//
+//            int totalCount = 0;
+//            List<YeeCourseClassVo> list = new ArrayList<>();
+//
+//            try (Connection connection = SlaveMysqlConnectionUtil.getConnection(slSchool)) {
+//                try (PreparedStatement countSt = connection.prepareStatement(countSql)) {
+//                    for (int i = 0; i < params.size(); i++) {
+//                        countSt.setObject(i + 1, params.get(i));
+//                    }
+//                    try (ResultSet countRs = countSt.executeQuery()) {
+//                        if (countRs.next()) {
+//                            totalCount = countRs.getInt(1);
+//                        }
+//                    }
+//                }
+//                try (PreparedStatement st = connection.prepareStatement(sqlBuilder.toString())) {
+//                    for (int i = 0; i < pageParams.size(); i++) {
+//                        st.setObject(i + 1, pageParams.get(i));
+//                    }
+//                    try (ResultSet rs = st.executeQuery()) {
+//                        while (rs.next()) {
+//                            list.add(rsToCourseClassWithStats(rs));
+//                        }
+//                    }
+//                }
+//            }
+//            return Result.success(list, (long) totalCount);
+//        }
+//
+//        // 学生分支
+//        String sql = """
+//            SELECT DISTINCT
+//                c.id,
+//                c.name,
+//                c.courseId,
+//                c.teacherId,
+//                c.schoolId,
+//                c.allow,
+//                c.addTime
+//            FROM yee_course_class c
+//            JOIN yee_course_student cs ON cs.classId = c.id
+//            WHERE c.courseId = ?
+//              AND c.schoolId = ?
+//              AND cs.studentId = ?
+//            ORDER BY c.addTime DESC
+//            LIMIT ? OFFSET ?
+//        """;
+//
+//        List<YeeCourseClassVo> list = new ArrayList<>();
+//        try (Connection conn = SlaveMysqlConnectionUtil.getConnection(slSchool);
+//             PreparedStatement ps = conn.prepareStatement(sql)) {
+//
+//            ps.setObject(1, courseId);
+//            ps.setObject(2, schoolId);
+//            ps.setObject(3, currentUserId);
+//            ps.setObject(4, pageSize);
+//            ps.setObject(5, (pageNum - 1) * pageSize);
+//
+//            ResultSet rs = ps.executeQuery();
+//            while (rs.next()) {
+//                YeeCourseClassVo vo = new YeeCourseClassVo();
+//                vo.setId(rs.getInt("id"));
+//                vo.setName(rs.getString("name"));
+//                vo.setCourseId(rs.getInt("courseId"));
+//                vo.setTeacherId(rs.getInt("teacherId"));
+//                vo.setSchoolId(rs.getInt("schoolId"));
+//                vo.setAllow(rs.getByte("allow"));
+//                vo.setAddTime(rs.getTimestamp("addTime"));
+//                list.add(vo);
+//            }
+//        }
+//        return Result.success(list, (long) list.size());
+//    }
     @Override
-    public Result selectAll(int schoolId, long courseId, int pageNum, int pageSize) throws Exception {
-        SlSchool slSchool = slSchoolMapper.selectById(schoolId);
-        if (slSchool == null || slSchool.getAllow() == 0) {
-            return Result.error("学校不存在或未审核");
-        }
+    public Result selectAll(int schoolId, long courseId, int pageNum, int pageSize,
+                        String name) throws Exception {
+    SlSchool slSchool = slSchoolMapper.selectById(schoolId);
+    if (slSchool == null || slSchool.getAllow() == 0) {
+        return Result.error("学校不存在或未审核");
+    }
 
-        // 从 AOP 鉴权存入的请求上下文获取用户身份
-        JSONObject subjectJson = CurrentUserUtil.getCurrentUserSubject();
-        Long currentUserId = CurrentUserUtil.getCurrentUserId();
+    // AOP 鉴权存入的请求上下文
+    JSONObject subjectJson = CurrentUserUtil.getCurrentUserSubject();
+    Long currentUserId = CurrentUserUtil.getCurrentUserId();
 
-        // 判断是否为教师（subject 中有 yeeManage）
-        boolean isTeacher = subjectJson != null && subjectJson.containsKey("yeeManage");
+    // 判断是否为教师（subject 中有 yeeManage）
+    boolean isTeacher = subjectJson != null && subjectJson.containsKey("yeeManage");
 
-        if (isTeacher) {
-            StringBuilder sqlBuilder = new StringBuilder();
-            List<Object> params = new ArrayList<>();
+    // name：null、空串、纯空格都视为不传，不加班级名称条件
+    boolean hasName = name != null && !name.trim().isEmpty();
+    String nameKeyword = null;
+    if (hasName) {
+        nameKeyword = "%" + name.trim()
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_") + "%";
+    }
 
-            sqlBuilder.append("""
+    if (isTeacher) {
+        StringBuilder sqlBuilder = new StringBuilder();
+        List<Object> params = new ArrayList<>();
+
+        sqlBuilder.append("""
             SELECT
                 c.id,
                 c.name,
@@ -88,99 +240,156 @@ public class YeeCourseClassServiceImpl implements YeeCourseClassService {
                     SELECT classId, courseId, schoolId, MAX(updateTime) AS maxUpdate
                     FROM yee_course_score_rules
                     GROUP BY classId, courseId, schoolId
-                ) latest ON latest.classId = r.classId AND latest.courseId = r.courseId AND latest.schoolId = r.schoolId AND r.updateTime = latest.maxUpdate
-            ) ycsr ON ycsr.classId = c.id AND ycsr.schoolId = c.schoolId AND ycsr.courseId = c.courseId
-            WHERE c.courseId = ? AND c.schoolId = ?
-        """);
-
-            params.add(courseId);
-            params.add(courseId);
-            params.add(schoolId);
-
-            try {
-                AuthDataPermissionUtil.buildDataPermission(sqlBuilder, params, "c.courseId", "c.id");
-            } catch (Exception e) {}
-
-            sqlBuilder.append(" ORDER BY c.addTime DESC ");
-            String countSql = "SELECT COUNT(*) FROM (" + sqlBuilder + ") AS temp";
-            int offset = (pageNum - 1) * pageSize;
-            sqlBuilder.append(" LIMIT ? OFFSET ? ");
-            List<Object> pageParams = new ArrayList<>(params);
-            pageParams.add(pageSize);
-            pageParams.add(offset);
-
-            int totalCount = 0;
-            List<YeeCourseClassVo> list = new ArrayList<>();
-
-            try (Connection connection = SlaveMysqlConnectionUtil.getConnection(slSchool)) {
-                try (PreparedStatement countSt = connection.prepareStatement(countSql)) {
-                    for (int i = 0; i < params.size(); i++) {
-                        countSt.setObject(i + 1, params.get(i));
-                    }
-                    try (ResultSet countRs = countSt.executeQuery()) {
-                        if (countRs.next()) {
-                            totalCount = countRs.getInt(1);
-                        }
-                    }
-                }
-                try (PreparedStatement st = connection.prepareStatement(sqlBuilder.toString())) {
-                    for (int i = 0; i < pageParams.size(); i++) {
-                        st.setObject(i + 1, pageParams.get(i));
-                    }
-                    try (ResultSet rs = st.executeQuery()) {
-                        while (rs.next()) {
-                            list.add(rsToCourseClassWithStats(rs));
-                        }
-                    }
-                }
-            }
-            return Result.success(list, (long) totalCount);
-        }
-
-        // 学生分支
-        String sql = """
-            SELECT DISTINCT
-                c.id,
-                c.name,
-                c.courseId,
-                c.teacherId,
-                c.schoolId,
-                c.allow,
-                c.addTime
-            FROM yee_course_class c
-            JOIN yee_course_student cs ON cs.classId = c.id
+                ) latest ON latest.classId = r.classId
+                    AND latest.courseId = r.courseId
+                    AND r.updateTime = latest.maxUpdate
+            ) ycsr ON ycsr.classId = c.id
+                AND ycsr.schoolId = c.schoolId
+                AND ycsr.courseId = c.courseId
             WHERE c.courseId = ?
               AND c.schoolId = ?
-              AND cs.studentId = ?
-            ORDER BY c.addTime DESC
-            LIMIT ? OFFSET ?
-        """;
+        """);
 
+        // 1. 子查询 s 的 courseId
+        params.add(courseId);
+        // 2. 主查询 courseId
+        params.add(courseId);
+        // 3. schoolId
+        params.add(schoolId);
+
+        // 4. 只有有效传入 name 才加模糊条件
+        if (hasName) {
+            sqlBuilder.append(" AND c.name LIKE ? ESCAPE '\\\\' ");
+            params.add(nameKeyword);
+        }
+
+        // 5. 教师数据权限最后追加，权限 userId 也最后加入 params
+        AuthDataPermissionUtil.buildDataPermission(
+                sqlBuilder, params, "c.courseId", "c.id"
+        );
+
+        sqlBuilder.append(" ORDER BY c.addTime DESC ");
+
+        String baseSql = sqlBuilder.toString();
+        String countSql = "SELECT COUNT(*) FROM (" + baseSql + ") AS temp";
+
+        int offset = (pageNum - 1) * pageSize;
+        String pageSql = baseSql + " LIMIT ? OFFSET ? ";
+
+        // count 使用 params；列表追加分页参数
+        List<Object> pageParams = new ArrayList<>(params);
+        pageParams.add(pageSize);
+        pageParams.add(offset);
+
+        int totalCount = 0;
         List<YeeCourseClassVo> list = new ArrayList<>();
-        try (Connection conn = SlaveMysqlConnectionUtil.getConnection(slSchool);
-             PreparedStatement ps = conn.prepareStatement(sql)) {
 
-            ps.setObject(1, courseId);
-            ps.setObject(2, schoolId);
-            ps.setObject(3, currentUserId);
-            ps.setObject(4, pageSize);
-            ps.setObject(5, (pageNum - 1) * pageSize);
+        try (Connection connection =
+                     SlaveMysqlConnectionUtil.getConnection(slSchool)) {
 
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                YeeCourseClassVo vo = new YeeCourseClassVo();
-                vo.setId(rs.getInt("id"));
-                vo.setName(rs.getString("name"));
-                vo.setCourseId(rs.getInt("courseId"));
-                vo.setTeacherId(rs.getInt("teacherId"));
-                vo.setSchoolId(rs.getInt("schoolId"));
-                vo.setAllow(rs.getByte("allow"));
-                vo.setAddTime(rs.getTimestamp("addTime"));
-                list.add(vo);
+            try (PreparedStatement countSt = connection.prepareStatement(countSql)) {
+                bindSelectParams(countSt, params);
+                try (ResultSet countRs = countSt.executeQuery()) {
+                    if (countRs.next()) {
+                        totalCount = countRs.getInt(1);
+                    }
+                }
+            }
+
+            try (PreparedStatement st = connection.prepareStatement(pageSql)) {
+                bindSelectParams(st, pageParams);
+                try (ResultSet rs = st.executeQuery()) {
+                    while (rs.next()) {
+                        list.add(rsToCourseClassWithStats(rs));
+                    }
+                }
             }
         }
-        return Result.success(list, (long) list.size());
+
+        return Result.success(list, (long) totalCount);
     }
+
+    // 学生分支：不调用 buildDataPermission，仅按本人关联班级过滤
+    StringBuilder whereSql = new StringBuilder("""
+        FROM yee_course_class c
+        JOIN yee_course_student cs ON cs.classId = c.id
+        WHERE c.courseId = ?
+          AND c.schoolId = ?
+          AND cs.studentId = ?
+    """);
+
+    List<Object> whereParams = new ArrayList<>();
+    whereParams.add(courseId);
+    whereParams.add(schoolId);
+    whereParams.add(currentUserId);
+
+    if (hasName) {
+        whereSql.append(" AND c.name LIKE ? ESCAPE '\\\\' ");
+        whereParams.add(nameKeyword);
+    }
+
+    String countSql = "SELECT COUNT(DISTINCT c.id) " + whereSql;
+
+    String dataSql = """
+        SELECT DISTINCT
+            c.id,
+            c.name,
+            c.courseId,
+            c.teacherId,
+            c.schoolId,
+            c.allow,
+            c.addTime
+        """ + whereSql + " ORDER BY c.addTime DESC LIMIT ? OFFSET ? ";
+
+    int totalCount = 0;
+    List<YeeCourseClassVo> list = new ArrayList<>();
+    int offset = (pageNum - 1) * pageSize;
+
+    try (Connection conn =
+                 SlaveMysqlConnectionUtil.getConnection(slSchool)) {
+
+        try (PreparedStatement countPs = conn.prepareStatement(countSql)) {
+            bindSelectParams(countPs, whereParams);
+            try (ResultSet countRs = countPs.executeQuery()) {
+                if (countRs.next()) {
+                    totalCount = countRs.getInt(1);
+                }
+            }
+        }
+
+        List<Object> pageParams = new ArrayList<>(whereParams);
+        pageParams.add(pageSize);
+        pageParams.add(offset);
+
+        try (PreparedStatement ps = conn.prepareStatement(dataSql)) {
+            bindSelectParams(ps, pageParams);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    YeeCourseClassVo vo = new YeeCourseClassVo();
+                    vo.setId(rs.getInt("id"));
+                    vo.setName(rs.getString("name"));
+                    vo.setCourseId(rs.getInt("courseId"));
+                    vo.setTeacherId(rs.getInt("teacherId"));
+                    vo.setSchoolId(rs.getInt("schoolId"));
+                    vo.setAllow(rs.getByte("allow"));
+                    vo.setAddTime(rs.getTimestamp("addTime"));
+                    list.add(vo);
+                }
+            }
+        }
+    }
+
+    return Result.success(list, (long) totalCount);
+}
+
+    private static void bindSelectParams(PreparedStatement ps, List<Object> params)
+            throws java.sql.SQLException {
+        for (int i = 0; i < params.size(); i++) {
+            ps.setObject(i + 1, params.get(i));
+        }
+    }
+
+
 
     @Override
     public Result add(YeeCourseClass yeeCourseClass) {

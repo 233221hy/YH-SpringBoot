@@ -18,8 +18,9 @@ public class YeeCourseClassController {
     public Result selectAll(@RequestParam Integer schoolId,
                            @RequestParam long courseId,
                            @RequestParam(defaultValue = "1") int pageNum,
-                           @RequestParam(defaultValue = "100") int pageSize) throws Exception {
-        return yeeCourseClassService.selectAll(schoolId,courseId,pageNum, pageSize);
+                           @RequestParam(defaultValue = "100") int pageSize,
+                            @RequestParam(value = "name", required = false) String name) throws Exception {
+        return yeeCourseClassService.selectAll(schoolId,courseId,pageNum, pageSize, name);
     }
 
     @PostMapping("/yee_course_class_add")

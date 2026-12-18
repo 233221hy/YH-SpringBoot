@@ -104,5 +104,3 @@ upload:
 logging:
   level:
     root: warn
-
-kind: Application
